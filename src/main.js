@@ -8,12 +8,15 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'; // <--- TOTO PRIDAJ
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 
 // ==========================================
 // 1. ZÁKLADNÝ SETUP
 // ==========================================
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#101018');
+const fbxLoader = new FBXLoader();
 
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
 camera.position.set(0, 8, 11);
@@ -35,9 +38,53 @@ const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(window.innerWidth, window.innerHeight),
     0.6, 0.4, 0.6
 );
+
+// ==========================================
+// VLASTNÝ PIXELIZAČNÝ SHADER
+// ==========================================
+// >>> TUTO MENÍŠ VEĽKOSŤ PIXELOV <<<
+// 4.0 = jemný štýlový retro filter
+// 6.0 až 8.0 = tvrdý pixel art ako z PS1 / GameBoy Advance
+// >>> FYZICKÁ VEĽKOSŤ PIXELU V 3D METROCH <<<
+// 0.05 = každý pixel má v 3D priestore presne 5 centimetrov
+// Ak chceš hrubšie kocky, daj 0.08, ak jemnejšie, daj 0.03
+const WORLD_PIXEL_SIZE = 0.06;
+
+const PixelShader = {
+    uniforms: {
+        tDiffuse: { value: null }, // Vstupný vyrenderovaný obraz
+        resolution: { value: new THREE.Vector2(window.innerWidth, window.innerHeight) },
+        pixelSize: { value: 1.0 }
+    },
+    vertexShader: `
+        varying vec2 vUv;
+        void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+    `,
+    fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform vec2 resolution;
+        uniform float pixelSize;
+        varying vec2 vUv;
+
+        void main() {
+            // Kvantovanie UV súradníc (rozsekanie obrazu na bloky)
+            vec2 dxy = pixelSize / resolution;
+            vec2 coord = dxy * floor(vUv / dxy);
+            gl_FragColor = texture2D(tDiffuse, coord);
+        }
+    `
+};
+
+const pixelPass = new ShaderPass(PixelShader);
+
+// Zostavenie reťazca efektov:
 const composer = new EffectComposer(renderer);
-composer.addPass(renderScene);
-composer.addPass(bloomPass);
+composer.addPass(renderScene); // 1. Vykreslenie 3D scény
+composer.addPass(bloomPass);   // 2. Pridanie žiary (Bloom)
+composer.addPass(pixelPass);   // 3. Pixelizácia celej finálnej snímky!
 
 // ==========================================
 // 2. OBJEKTY V SCÉNE (PODLAHA & GLTF MODELY)
@@ -329,6 +376,55 @@ gltfLoader.load(
 );
 
 // ==========================================
+// NÁHĽAD 4 NOVÝCH ITEMOV (VPREDU PRED KOTLÍKOM)
+// ==========================================
+const previewItems = [
+    { file: '/low-poly_skull.glb',              pos: new THREE.Vector3(-3.5, 0, 4.5), height: 1.2 }
+];
+
+previewItems.forEach(item => {
+    gltfLoader.load(
+        item.file,
+        (gltf) => {
+            const model = gltf.scene;
+
+            // 1. Zmeriame rozmery modelu
+            const box = new THREE.Box3().setFromObject(model);
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+
+            // 2. Vycentrujeme X a Z, ale spodok položíme presne na Y = 0 (podlahu)
+            model.position.x = -center.x;
+            model.position.z = -center.z;
+            model.position.y = -box.min.y;
+
+            const wrapper = new THREE.Group();
+            wrapper.add(model);
+
+            // 3. Nastavenie jednotnej výšky (ak je nejaký model z Blendera obrí, toto ho skrotí)
+            const scale = (item.height / (size.y || 1))*2;
+            wrapper.scale.set(scale, scale, scale);
+
+            // 4. Umiestnenie na podlahe pred kotlíkom
+            wrapper.position.copy(item.pos);
+
+            // 5. Zapnutie tieňov
+            model.traverse((child) => {
+                if (child.isMesh) {
+                    child.castShadow = true;
+                    child.receiveShadow = true;
+                }
+            });
+
+            scene.add(wrapper);
+            console.log(`Načítaný náhľad: ${item.file}`);
+        },
+        undefined,
+        (err) => console.error(`Chyba pri načítaní ${item.file}:`, err)
+    );
+});
+
+// ==========================================
 // 3. REÁLNA 3D VODA & NASTAVENIE ROZMEROV
 // ==========================================
 const INITIAL_LIQUID_COLOR = '#8a2be2';
@@ -579,6 +675,42 @@ const sparkUpdateFunction = (particle, dt) => {
 const sparkParticles = new ParticleSystem(scene, sparkUpdateFunction, 1000);
 
 // ==========================================
+// ZELENÝ OHEŇ V OČIACH LEBKY
+// ==========================================
+const skullFireUpdateFunction = (particle, dt) => {
+    // Plamienky stúpajú hore
+    particle.velocity.y += 1.2 * dt;
+    // Rýchlejšie mihotanie plameňa (flicker)
+    particle.position.x += Math.sin(particle.life * 14 + particle.seed * 30) * 0.012;
+    particle.position.z += Math.cos(particle.life * 14 + particle.seed * 30) * 0.012;
+};
+const skullFireParticles = new ParticleSystem(scene, skullFireUpdateFunction, 300);
+
+// Súradnice lebky (zhodné s tvojím náhľadom)
+const SKULL_BASE = new THREE.Vector3(-3.5, 0, 4.5);
+
+// >>> TUTO DOLADÍŠ PRESNÚ POLOHU OČÍ, AK BY BOLI KÚSOK VEDĽA <<<
+const SKULL_EYES = {
+    height: 1.3,   // Výška očí od podlahy
+    spacing: 0.38,  // Vzdialenosť očí od seba (do strán)
+    forward: 0.75   // Vysunutie dopredu (ak plamene trčia vzadu, zmeň napr. na -0.35)
+};
+
+// ==========================================
+// ELEKTRICKÉ ISKRY PRE MODRÝ KRYŠTÁL
+// ==========================================
+const electricUpdateFunction = (particle, dt) => {
+    // Rýchle, chaotické trhnutie do náhodného smeru (elektrický výboj)
+    particle.position.x += (Math.random() - 0.5) * 0.15;
+    particle.position.y += (Math.random() - 0.5) * 0.15;
+    particle.position.z += (Math.random() - 0.5) * 0.15;
+};
+const electricParticles = new ParticleSystem(scene, electricUpdateFunction, 150);
+
+// Pozícia modrej kôpky
+const BLUE_CRYSTAL_POS = new THREE.Vector3(-2.4, 0.05, -1.8);
+
+// ==========================================
 // 6. INTERAKCIA - KLIKANIE A ANIMÁCIE
 // ==========================================
 function spawnAndThrow(pileIndex) {
@@ -732,12 +864,58 @@ window.addEventListener('resize', () => {
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
     composer.setSize(window.innerWidth, window.innerHeight);
+    pixelPass.uniforms.resolution.value.set(window.innerWidth, window.innerHeight);
 });
 
 function animate() {
     requestAnimationFrame(animate);
     const deltaTime = clock.getDelta();
     const elapsedTime = clock.getElapsedTime();
+
+    // ==========================================
+    // SVETOVÁ PIXELIZÁCIA (ZÁVISLÁ NA ZOOMOVANÍ)
+    // ==========================================
+    // 1. Zistíme reálnu vzdialenosť kamery od stredu kotlíka
+    const distToTarget = camera.position.distanceTo(controls.target);
+    
+    // 2. Prepočítame, akú výšku scény kamera v tejto vzdialenosti vidí
+    const fovInRadians = (camera.fov * Math.PI) / 180;
+    const visibleHeightAtTarget = 2.0 * distToTarget * Math.tan(fovInRadians / 2.0);
+    
+    // 3. Vypočítame presnú veľkosť pixelu na obrazovke, aby zodpovedal 3D rozmeru
+    const dynamicPixelSize = (window.innerHeight * WORLD_PIXEL_SIZE) / visibleHeightAtTarget;
+    
+    // Posielame do shaderu (minimálne 1 pixel, aby obraz nezmizol)
+    pixelPass.uniforms.pixelSize.value = Math.max(1.0, dynamicPixelSize);
+
+    // --- ELEKTRICKÉ ISKRY OKOLO MODRÉHO KRYŠTÁLU ---
+    // Výboj nastane len občas (v cca 30 % snímkov), aby to len praskalo
+    if (Math.random() < 0.3) {
+        // Náhodná výška a rozptyl pozdĺž 4-metrového kryštálu
+        const sparkY = BLUE_CRYSTAL_POS.y + 0.8 + Math.random() * 3.8;
+        const sparkX = BLUE_CRYSTAL_POS.x + (Math.random() - 0.5) * 1.5;
+        const sparkZ = BLUE_CRYSTAL_POS.z + (Math.random() - 0.5) * 1.5;
+
+        // Vystrelíme 2 malé bleskové iskričky
+        for (let i = 0; i < 2; i++) {
+            electricParticles.emit(1, {
+                position: new THREE.Vector3(
+                    sparkX + (Math.random() - 0.5) * 0.15,
+                    sparkY + (Math.random() - 0.5) * 0.15,
+                    sparkZ + (Math.random() - 0.5) * 0.15
+                ),
+                velocity: new THREE.Vector3(
+                    (Math.random() - 0.5) * 1.0,
+                    (Math.random() - 0.5) * 1.0,
+                    (Math.random() - 0.5) * 1.0
+                ),
+                color: new THREE.Color('#88e5ff'),       // Ostrá elektrická bielo-modrá
+                targetColor: new THREE.Color('#002266'), // Rýchlo zhasne do tmavej modrej
+                maxLife: 0.1 + Math.random() * 0.08,    // Extrémne krátky život (okamih)
+                size: 7.0 + Math.random() * 3.0          // Malé ostré iskry
+            });
+        }
+    }
 
     // --- MAGICKÁ 3D VODA (S LOKÁLNYM BUBLANÍM) ---
     if (itemsInCauldron > 0) {
@@ -824,6 +1002,37 @@ function animate() {
         maxLife: 1.0 + Math.random() * 0.5,
         size: 30.0 + Math.random() * 15
     });
+// --- ZELENÉ PLAMENE Z OČÍ LEBKY (Decentné a jemné) ---
+    // Emitujeme len v 50 % snímkov, aby sa častice nekopili do bielej machule
+    if (Math.random() < 0.5) {
+        // Ľavé oko
+        skullFireParticles.emit(1, {
+            position: new THREE.Vector3(
+                SKULL_BASE.x - SKULL_EYES.spacing,
+                SKULL_BASE.y + SKULL_EYES.height,
+                SKULL_BASE.z + SKULL_EYES.forward
+            ),
+            velocity: new THREE.Vector3(0, 0.25, 0), // Pomalšie stúpanie
+            color: new THREE.Color('#109930'),       // Tmavšia zelená (neprepáli Bloom)
+            targetColor: new THREE.Color('#000000'), // Zhasne do tmy
+            maxLife: 0.35 + Math.random() * 0.15,   // Žijú len chvíľku
+            size: 6.0 + Math.random() * 3.0          // Zmenšené z 16 na 6-9
+        });
+
+        // Pravé oko
+        skullFireParticles.emit(1, {
+            position: new THREE.Vector3(
+                SKULL_BASE.x + SKULL_EYES.spacing,
+                SKULL_BASE.y + SKULL_EYES.height,
+                SKULL_BASE.z + SKULL_EYES.forward
+            ),
+            velocity: new THREE.Vector3(0, 0.25, 0),
+            color: new THREE.Color('#109930'),
+            targetColor: new THREE.Color('#000000'),
+            maxLife: 0.35 + Math.random() * 0.15,
+            size: 6.0 + Math.random() * 3.0
+        });
+    }
 
     // Priebežný magický opar priamo z novej hladiny LIQUID_Y
     vaporParticles.emit(1, {
@@ -849,6 +1058,8 @@ function animate() {
     vaporParticles.update(deltaTime);
     sporeParticles.update(deltaTime); // Nové spóry
     sparkParticles.update(deltaTime); // Nové iskry
+    skullFireParticles.update(deltaTime); 
+        electricParticles.update(deltaTime);
 
 
 
