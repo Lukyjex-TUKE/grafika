@@ -10,6 +10,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'; // <--- TOTO PRIDAJ
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { loadAlchemistEnvironment } from './environment.js';
 
 // ==========================================
 // 1. ZÁKLADNÝ SETUP
@@ -18,8 +19,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#101018');
 const fbxLoader = new FBXLoader();
 
-const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 100);
-camera.position.set(0, 8, 11);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 60);
+camera.position.set(0, 3.5, 5.0);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -32,6 +33,8 @@ document.body.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+controls.target.set(0, 0.7, 0);
+controls.update();
 
 const renderScene = new RenderPass(scene, camera);
 const bloomPass = new UnrealBloomPass(
@@ -48,7 +51,7 @@ const bloomPass = new UnrealBloomPass(
 // >>> FYZICKÁ VEĽKOSŤ PIXELU V 3D METROCH <<<
 // 0.05 = každý pixel má v 3D priestore presne 5 centimetrov
 // Ak chceš hrubšie kocky, daj 0.08, ak jemnejšie, daj 0.03
-const WORLD_PIXEL_SIZE = 0.06;
+const WORLD_PIXEL_SIZE = 0.025;
 
 const PixelShader = {
     uniforms: {
@@ -90,6 +93,10 @@ composer.addPass(pixelPass);   // 3. Pixelizácia celej finálnej snímky!
 // 2. OBJEKTY V SCÉNE (PODLAHA & GLTF MODELY)
 // ==========================================
 
+const ROOM_SIZE = 9.0;
+const HALF_ROOM = ROOM_SIZE / 2;
+const FLOOR_Y = 0.02;
+
 // --- NAČÍTANIE PBR TEXTÚR PODLAHY ---
 const textureLoader = new THREE.TextureLoader();
 
@@ -102,17 +109,17 @@ const floorTextures = [floorColor, floorNormal, floorRoughness, floorDisplacemen
 floorTextures.forEach(tex => {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(1, 1);
+    tex.repeat.set(3, 3);
 });
 
-const floorGeometry = new THREE.PlaneGeometry(20, 20, 64, 64);
+const floorGeometry = new THREE.PlaneGeometry(ROOM_SIZE, ROOM_SIZE, 64, 64);
 const floorMaterial = new THREE.MeshStandardMaterial({
     map: floorColor,
     normalMap: floorNormal,
     normalScale: new THREE.Vector2(1.5, 1.5),
     roughnessMap: floorRoughness,
     displacementMap: floorDisplacement,
-    displacementScale: 0.1
+    displacementScale: 0.04
 });
 
 const floor = new THREE.Mesh(floorGeometry, floorMaterial);
@@ -129,10 +136,10 @@ scene.add(floor);
 
 // >>> 1. PREMENNÉ NA ŠKÁLOVANIE TEXTÚR (TUTO MENÍŠ VEĽKOSŤ VZOROV) <<<
 // Zmeň čísla podľa seba (vyššie číslo = menšie kachličky/hustejší vzor)
-const ROCK_REPEAT   = { x: 1.5, y: 0.8 }; // Škálovanie kameňa
-const STUCCO_REPEAT = { x: 2.0, y: 1.0 }; // Škálovanie bielej omietky
-const WOOD_REPEAT   = { x: 0.1, y: 0.9 }; // Škálovanie drevených stĺpov
-const FOOTING_REPEAT = { x: 0.1, y: 0.9 }; // ---> TOTO PRIDAJ: 1 veľký balvan na pätku!
+const ROCK_REPEAT    = { x: 2.8, y: 0.7 };   // Škálovanie kameňa
+const STUCCO_REPEAT  = { x: 3.0, y: 1.15 };  // Škálovanie bielej omietky
+const WOOD_REPEAT    = { x: 0.25, y: 1.0 };  // Škálovanie drevených stĺpov
+const FOOTING_REPEAT = { x: 0.17, y: 0.75 }; // ---> TOTO PRIDAJ: 1 veľký balvan na pätku!
 
 // 2. NAČÍTANIE TEXTÚR
 const rockColor = textureLoader.load('/rock_wall_16_diff_1k.jpg');
@@ -199,18 +206,17 @@ const woodMat = new THREE.MeshStandardMaterial({
     metalness: 0.0   // <--- Úplne nulový kovový/zrkadlový odlesk
 });
 
-// 4. FUNKCIA NA VYSTAVANIE MASÍVNEJ 15m STENY
+// 4. FUNKCIA NA VYSTAVANIE STENY V MIERKE 1:1
 function buildTavernWall(posX, posZ, rotY) {
     const wallGroup = new THREE.Group();
 
-    // === 1.5x VYŠŠIE ROZMERY ===
-    const TOTAL_HEIGHT = 15.0; // Zvýšené z 10 na 15 m
-    const ROCK_HEIGHT = 5.7;   // Zvýšené z 3.8 na 5.7 m
-    const STUCCO_HEIGHT = TOTAL_HEIGHT - ROCK_HEIGHT; // 9.3 m
-    const WALL_WIDTH = 20.0;
+    const TOTAL_HEIGHT = 5.6;
+    const ROCK_HEIGHT = 2.2;
+    const STUCCO_HEIGHT = TOTAL_HEIGHT - ROCK_HEIGHT; // 3.4 m
+    const WALL_WIDTH = ROOM_SIZE; // 9.0 m
 
-    const ROCK_DEPTH = 1.5;   // Masívna hrúbka kameňa
-    const STUCCO_DEPTH = 1.0; // Hrúbka omietky
+    const ROCK_DEPTH = 0.46;
+    const STUCCO_DEPTH = 0.32;
 
     // A) Spodný kamenný múrik
     const rockGeo = new THREE.BoxGeometry(WALL_WIDTH, ROCK_HEIGHT, ROCK_DEPTH);
@@ -228,8 +234,8 @@ function buildTavernWall(posX, posZ, rotY) {
     wallGroup.add(stucco);
 
     // === MASÍVNE TRÁMY ===
-    const beamThick = 1.1;
-    const beamDepth = 1.8;
+    const beamThick = 0.36;
+    const beamDepth = 0.56;
 
     // C) Horizontálne trámy (spodok, stred omietky a strop)
     const hBeamGeo = new THREE.BoxGeometry(WALL_WIDTH, beamThick, beamDepth);
@@ -241,7 +247,7 @@ function buildTavernWall(posX, posZ, rotY) {
     lowerBeam.castShadow = true;
     wallGroup.add(lowerBeam);
 
-    // 2. Stredový trám (rozdeľuje 9m omietku na poschodia)
+    // 2. Stredový trám (rozdeľuje omietku na poschodia)
     const midBeam = new THREE.Mesh(hBeamGeo, woodMat);
     midBeam.position.set(0, ROCK_HEIGHT + (STUCCO_HEIGHT / 2), 0);
     midBeam.receiveShadow = true;
@@ -258,12 +264,12 @@ function buildTavernWall(posX, posZ, rotY) {
     // D) Zvislé nosné stĺpy a masívne kamenné pätky
     const vBeamGeo = new THREE.BoxGeometry(beamThick, TOTAL_HEIGHT, beamDepth);
 
-    const footingWidth = beamThick + 0.6;
-    const footingHeight = ROCK_HEIGHT + 0.5; // Pätka siaha tesne nad kamenný múrik
-    const footingDepth = beamDepth + 0.6;
+    const footingWidth = beamThick + 0.18;    // 0.54 m
+    const footingHeight = ROCK_HEIGHT + 0.18; // 2.38 m
+    const footingDepth = beamDepth + 0.16;    // 0.72 m
     const footingGeo = new THREE.BoxGeometry(footingWidth, footingHeight, footingDepth);
 
-    const columnPositions = [-9.4, 0, 9.4];
+    const columnPositions = [-HALF_ROOM + 0.27, 0, HALF_ROOM - 0.27];
 
     columnPositions.forEach(x => {
         // Drevený stĺp
@@ -287,13 +293,15 @@ function buildTavernWall(posX, posZ, rotY) {
 }
 
 // 5. POSTAVENIE ZADNEJ A ĽAVEJ STENY
-buildTavernWall(0, -10, 0);           // Zadná stena
-buildTavernWall(-10, 0, Math.PI / 2); // Ľavá stena
+buildTavernWall(0, -HALF_ROOM, 0);           // Zadná stena
+buildTavernWall(-HALF_ROOM, 0, Math.PI / 2); // Ľavá stena
+const environment = loadAlchemistEnvironment(scene);
 
 const gltfLoader = new GLTFLoader();
 
 // --- NAČÍTANIE NOVÉHO KOTLÍKA (GLTF) ---
 let cauldronModel = null;
+const CAULDRON_SCALE = 0.20;
 
 gltfLoader.load(
     '/cauldron.glb',
@@ -308,6 +316,7 @@ gltfLoader.load(
         console.log('Veľkosť kotlíka:', size);
 
         cauldronModel.position.x -= center.x;
+        cauldronModel.position.y -= box.min.y;
         cauldronModel.position.z -= center.z;
 
         const cauldronGroup = new THREE.Group();
@@ -315,6 +324,10 @@ gltfLoader.load(
 
         cauldronModel.traverse((child) => {
             if (child.isMesh) {
+                if (child.name === 'Cube002_2') {
+                    child.visible = false;
+                    return;
+                }
                 child.castShadow = true;
                 child.receiveShadow = true;
                 if (child.material) {
@@ -323,8 +336,8 @@ gltfLoader.load(
             }
         });
 
-        cauldronGroup.position.set(0, -0.7, 0);
-        cauldronGroup.scale.set(0.8, 0.8, 0.8);
+        cauldronGroup.position.set(0, FLOOR_Y, 0);
+        cauldronGroup.scale.setScalar(CAULDRON_SCALE);
 
         scene.add(cauldronGroup);
         console.log('Nový kotlík úspešne osadený do scény!');
@@ -336,6 +349,8 @@ gltfLoader.load(
 );
 
 // --- NAČÍTANIE POLIENOK (GLTF) ---
+const LOG_SCALE = 0.09;
+
 gltfLoader.load(
     '/wood_log.glb',
     (gltf) => {
@@ -348,17 +363,25 @@ gltfLoader.load(
         baseLog.position.y -= center.y;
         baseLog.position.z -= center.z;
 
+        baseLog.traverse((child) => {
+            if (child.isMesh) {
+                child.castShadow = true;
+                child.receiveShadow = true;
+            }
+        });
+
         const logPivot = new THREE.Group();
         logPivot.add(baseLog);
+        logPivot.scale.setScalar(LOG_SCALE);
 
         const campfireGroup = new THREE.Group();
-        campfireGroup.position.set(0, 0.2, 0);
+        campfireGroup.position.set(0, FLOOR_Y + 0.078, 0);
 
         const logCount = 5;
         for (let i = 0; i < logCount; i++) {
             const logClone = logPivot.clone();
             const angle = (i / logCount) * Math.PI * 2;
-            const distance = 0.9;
+            const distance = 0.26;
 
             logClone.position.set(Math.cos(angle) * distance, 0, Math.sin(angle) * distance);
             logClone.rotation.y = -angle + Math.PI / 2;
@@ -366,7 +389,6 @@ gltfLoader.load(
             campfireGroup.add(logClone);
         }
 
-        campfireGroup.scale.set(0.5, 0.5, 0.5);
         scene.add(campfireGroup);
     },
     undefined,
@@ -378,8 +400,11 @@ gltfLoader.load(
 // ==========================================
 // NÁHĽAD 4 NOVÝCH ITEMOV (VPREDU PRED KOTLÍKOM)
 // ==========================================
+const SKULL_HEIGHT = 0.30;
+const SKULL_BASE = new THREE.Vector3(-1.45, FLOOR_Y, 1.95);
+
 const previewItems = [
-    { file: '/low-poly_skull.glb',              pos: new THREE.Vector3(-3.5, 0, 4.5), height: 1.2 }
+    { file: '/low-poly_skull.glb', pos: SKULL_BASE.clone(), height: SKULL_HEIGHT }
 ];
 
 previewItems.forEach(item => {
@@ -401,8 +426,8 @@ previewItems.forEach(item => {
             const wrapper = new THREE.Group();
             wrapper.add(model);
 
-            // 3. Nastavenie jednotnej výšky (ak je nejaký model z Blendera obrí, toto ho skrotí)
-            const scale = (item.height / (size.y || 1))*2;
+            // 3. Nastavenie jednotnej výšky v mierke 1:1
+            const scale = item.height / (size.y || 1);
             wrapper.scale.set(scale, scale, scale);
 
             // 4. Umiestnenie na podlahe pred kotlíkom
@@ -429,19 +454,19 @@ previewItems.forEach(item => {
 // ==========================================
 const INITIAL_LIQUID_COLOR = '#8a2be2';
 
-// >>> TUTO MENÍŠ VÝŠKU A ŠÍRKU VODY <<<
-const LIQUID_Y = 4.9;      // Výška hladiny vody (podľa tvojho nastavenia)
-const LIQUID_SCALE = 1.44; // ŠÍRKA VODY: Zmeň napr. na 0.7 (užšia) alebo 1.0 (širšia)
+// >>> TUTO MENÍŠ VÝŠKU A POLOMER VODY <<<
+const LIQUID_Y = 1.22;      // 4.8 cm pod horným okrajom kotlíka (1.268 m)
+const LIQUID_RADIUS = 0.69; // Tesní vnútorný otvor (0.676 m), ostáva vo vnútri vonkajšieho okraja (0.766 m)
 
-const liquidGeometry = new THREE.PlaneGeometry(3.8, 3.8, 48, 48);
+const liquidGeometry = new THREE.PlaneGeometry(LIQUID_RADIUS * 2, LIQUID_RADIUS * 2, 48, 48);
 const pos = liquidGeometry.attributes.position;
 
 for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
     let y = pos.getY(i);
     const dist = Math.sqrt(x * x + y * y);
-    if (dist > 1.9) {
-        pos.setXY(i, (x / dist) * 1.9, (y / dist) * 1.9);
+    if (dist > LIQUID_RADIUS) {
+        pos.setXY(i, (x / dist) * LIQUID_RADIUS, (y / dist) * LIQUID_RADIUS);
     }
 }
 liquidGeometry.computeVertexNormals();
@@ -458,7 +483,6 @@ const liquidMaterial = new THREE.MeshStandardMaterial({
 const liquid = new THREE.Mesh(liquidGeometry, liquidMaterial);
 liquid.rotation.x = -Math.PI / 2;
 liquid.position.y = LIQUID_Y;
-liquid.scale.set(LIQUID_SCALE, LIQUID_SCALE, 1); // Škálovanie šírky hladiny!
 scene.add(liquid);
 
 // --- EFEKT DOPADU DO VODY ---
@@ -477,8 +501,8 @@ const interactableObjects = [];
 const piles = [];
 let selectedPileIndex = 0;
 
-// Nastavenie výšky itemov na 4 metre
-const ITEM_HEIGHT = 2.0;
+// Nastavenie výšky itemov v mierke 1:1
+const ITEM_HEIGHT = 0.38;
 
 // 1. ZÁCHRANNÁ FUNKCIA: Vycentruje akýkoľvek model a nastaví mu presnú veľkosť!
 function normalizeModel(gltfScene, targetHeight = ITEM_HEIGHT) {
@@ -507,8 +531,8 @@ function createPileFromModel(basePos, normalizedModel, type, color, pileIndex) {
     const group = new THREE.Group();
     group.position.copy(basePos);
 
-    // Z tohto bodu hore poletí projektil (prispôsobené 4m výške)
-    const spawnPos = basePos.clone().add(new THREE.Vector3(0, 5.2, 0));
+    // Z tohto bodu hore poletí projektil
+    const spawnPos = basePos.clone().add(new THREE.Vector3(0, 0.65, 0));
 
     const createProjectile = () => {
         const clone = normalizedModel.clone();
@@ -516,12 +540,12 @@ function createPileFromModel(basePos, normalizedModel, type, color, pileIndex) {
         return clone;
     };
 
-    // Pre 4m modely: stred je vo výške 2.0m, aby spodok sedel presne na zemi
+    // Pre 0.38m modely: stred je vo výške 0.19m, aby spodok sedel presne na zemi
     const offsets = [
-        { pos: new THREE.Vector3(-1.0, 2.0, 0.6) },
-        { pos: new THREE.Vector3(1.0, 2.0, 0.6) },
-        { pos: new THREE.Vector3(0, 2.0, -1.0) },
-        { pos: new THREE.Vector3(0, 4.8, 0) } // Vrchný kus hríbu/kryštálu
+        { pos: new THREE.Vector3(-0.16, 0.19,  0.10) },
+        { pos: new THREE.Vector3( 0.16, 0.19,  0.10) },
+        { pos: new THREE.Vector3( 0.00, 0.19, -0.16) },
+        { pos: new THREE.Vector3( 0.00, 0.44,  0.00) } // Vrchný kus hríbu/kryštálu
     ];
 
     offsets.forEach(offset => {
@@ -549,10 +573,10 @@ function createPileFromModel(basePos, normalizedModel, type, color, pileIndex) {
 
 // 3. KONFIGURÁCIA KÔPOK A NAČÍTANIE
 const pileConfigs = [
-    { file: '/crystal_green.glb', pos: new THREE.Vector3(3.0, 0.05, 0), color: '#00ffaa', type: 'crystal' },
-    { file: '/crystal_multi.glb', pos: new THREE.Vector3(2.2, 0.05, 2.4), color: '#ffcc00', type: 'amber' },
-    { file: '/mushroom_red.glb', pos: new THREE.Vector3(-3.0, 0.05, 1.8), color: '#ff0055', type: 'mushroom' },
-    { file: '/crystal_blue.glb', pos: new THREE.Vector3(-2.4, 0.05, -1.8), color: '#00aaff', type: 'sapphire' }
+    { file: '/crystal_green.glb', pos: new THREE.Vector3( 1.55, FLOOR_Y,  0.05), color: '#00ffaa', type: 'crystal' },
+    { file: '/crystal_multi.glb', pos: new THREE.Vector3( 1.15, FLOOR_Y,  1.30), color: '#ffcc00', type: 'amber' },
+    { file: '/mushroom_red.glb',  pos: new THREE.Vector3(-1.45, FLOOR_Y,  0.95), color: '#ff0055', type: 'mushroom' },
+    { file: '/crystal_blue.glb',  pos: new THREE.Vector3(-1.25, FLOOR_Y, -0.95), color: '#00aaff', type: 'sapphire' }
 ];
 
 pileConfigs.forEach((config, index) => {
@@ -566,7 +590,7 @@ pileConfigs.forEach((config, index) => {
                 }
             });
 
-            // Model zväčšený na 4 metre
+            // Model v mierke 1:1
             const normalizedModel = normalizeModel(gltf.scene, ITEM_HEIGHT);
 
             createPileFromModel(config.pos, normalizedModel, config.type, config.color, index);
@@ -577,14 +601,14 @@ pileConfigs.forEach((config, index) => {
 });
 
 // --- VIZUÁLNY INDIKÁTOR VÝBERU ---
-const selectorRingGeo = new THREE.TorusGeometry(0.65, 0.03, 16, 32);
+const selectorRingGeo = new THREE.TorusGeometry(0.42, 0.018, 16, 32);
 const selectorRingMat = new THREE.MeshBasicMaterial({ color: '#00ffaa' });
 const selectorRing = new THREE.Mesh(selectorRingGeo, selectorRingMat);
 selectorRing.rotation.x = Math.PI / 2;
-selectorRing.position.y = 0.04;
+selectorRing.position.y = FLOOR_Y + 0.01;
 scene.add(selectorRing);
 
-const selectorArrowGeo = new THREE.ConeGeometry(0.12, 0.3, 4);
+const selectorArrowGeo = new THREE.ConeGeometry(0.08, 0.20, 4);
 const selectorArrowMat = new THREE.MeshBasicMaterial({ color: '#00ffaa' });
 const selectorArrow = new THREE.Mesh(selectorArrowGeo, selectorArrowMat);
 selectorArrow.rotation.x = Math.PI;
@@ -625,35 +649,42 @@ scene.add(ambientLight);
 
 // ---> NOVÉ MESAČNÉ SVETLO (Vrhá tiene)
 const moonLight = new THREE.DirectionalLight('#5c85b5', 2.5); // Studená modro-biela farba
-moonLight.position.set(8, 12, 8);
+moonLight.position.set(4.5, 6.5, 4.5);
 moonLight.castShadow = true; // Bude vrhať tiene!
 
 // Nastavenie kvality a rozmerov tieňa
-moonLight.shadow.mapSize.width = 1024;
-moonLight.shadow.mapSize.height = 1024;
-moonLight.shadow.camera.left = -10;
-moonLight.shadow.camera.right = 10;
-moonLight.shadow.camera.top = 10;
-moonLight.shadow.camera.bottom = -10;
+moonLight.shadow.mapSize.width = 2048;
+moonLight.shadow.mapSize.height = 2048;
+moonLight.shadow.camera.left = -6;
+moonLight.shadow.camera.right = 6;
+moonLight.shadow.camera.top = 6;
+moonLight.shadow.camera.bottom = -6;
+moonLight.shadow.camera.near = 0.5;
+moonLight.shadow.camera.far = 25;
+moonLight.shadow.bias = -0.0005;
 scene.add(moonLight);
 
-const fireLight = new THREE.PointLight('#ff7b00', 25, 25);
-fireLight.position.set(0, 0.8, 0);
+const fireLight = new THREE.PointLight('#ff7b00', 5.0, 10, 2);
+fireLight.position.set(0, 0.28, 0);
 scene.add(fireLight);
+
+const liquidLight = new THREE.PointLight(INITIAL_LIQUID_COLOR, 2.2, 5.5, 2);
+liquidLight.position.set(0, LIQUID_Y + 0.25, 0);
+scene.add(liquidLight);
 
 // ==========================================
 // 5. ČASTICOVÉ SYSTÉMY
 // ==========================================
 const fireUpdateFunction = (particle, dt) => {
-    particle.velocity.y += 1.5 * dt;
-    particle.position.x += Math.sin(particle.life * 10 + particle.seed * 100) * 0.01;
-    particle.position.z += Math.cos(particle.life * 10 + particle.seed * 100) * 0.01;
+    particle.velocity.y += 0.65 * dt;
+    particle.position.x += Math.sin(particle.life * 10 + particle.seed * 100) * 0.004;
+    particle.position.z += Math.cos(particle.life * 10 + particle.seed * 100) * 0.004;
 };
 const fireParticles = new ParticleSystem(scene, fireUpdateFunction);
 
 const vaporUpdateFunction = (particle, dt) => {
-    particle.position.x += Math.sin(particle.life * 2 + particle.seed * Math.PI * 2) * 0.02;
-    particle.position.z += Math.cos(particle.life * 2 + particle.seed * Math.PI * 2) * 0.02;
+    particle.position.x += Math.sin(particle.life * 2 + particle.seed * Math.PI * 2) * 0.006;
+    particle.position.z += Math.cos(particle.life * 2 + particle.seed * Math.PI * 2) * 0.006;
 };
 const vaporParticles = new ParticleSystem(scene, vaporUpdateFunction);
 
@@ -661,16 +692,16 @@ const vaporParticles = new ParticleSystem(scene, vaporUpdateFunction);
 
 // --- A) Funkcia pre organické SPÓRY (Hríby) ---
 const sporeUpdateFunction = (particle, dt) => {
-    particle.velocity.y -= 0.8 * dt; // Veľmi slabá gravitácia (padajú pomaly)
+    particle.velocity.y -= 0.3 * dt; // Veľmi slabá gravitácia (padajú pomaly)
     // Vlnenie do strán ako lístie/spóry vo vetre
-    particle.position.x += Math.sin(particle.life * 4 + particle.seed * 10) * 0.03;
-    particle.position.z += Math.cos(particle.life * 4 + particle.seed * 10) * 0.03;
+    particle.position.x += Math.sin(particle.life * 4 + particle.seed * 10) * 0.008;
+    particle.position.z += Math.cos(particle.life * 4 + particle.seed * 10) * 0.008;
 };
 const sporeParticles = new ParticleSystem(scene, sporeUpdateFunction, 1000);
 
 // --- B) Funkcia pre ťažké ISKRY (Kryštály) ---
 const sparkUpdateFunction = (particle, dt) => {
-    particle.velocity.y -= 9.0 * dt; // Brutálna gravitácia (padajú ako kamene)
+    particle.velocity.y -= 3.6 * dt; // Brutálna gravitácia (padajú ako kamene)
 };
 const sparkParticles = new ParticleSystem(scene, sparkUpdateFunction, 1000);
 
@@ -679,21 +710,18 @@ const sparkParticles = new ParticleSystem(scene, sparkUpdateFunction, 1000);
 // ==========================================
 const skullFireUpdateFunction = (particle, dt) => {
     // Plamienky stúpajú hore
-    particle.velocity.y += 1.2 * dt;
+    particle.velocity.y += 0.28 * dt;
     // Rýchlejšie mihotanie plameňa (flicker)
-    particle.position.x += Math.sin(particle.life * 14 + particle.seed * 30) * 0.012;
-    particle.position.z += Math.cos(particle.life * 14 + particle.seed * 30) * 0.012;
+    particle.position.x += Math.sin(particle.life * 14 + particle.seed * 30) * 0.002;
+    particle.position.z += Math.cos(particle.life * 14 + particle.seed * 30) * 0.002;
 };
 const skullFireParticles = new ParticleSystem(scene, skullFireUpdateFunction, 300);
 
-// Súradnice lebky (zhodné s tvojím náhľadom)
-const SKULL_BASE = new THREE.Vector3(-3.5, 0, 4.5);
-
 // >>> TUTO DOLADÍŠ PRESNÚ POLOHU OČÍ, AK BY BOLI KÚSOK VEDĽA <<<
 const SKULL_EYES = {
-    height: 1.3,   // Výška očí od podlahy
-    spacing: 0.38,  // Vzdialenosť očí od seba (do strán)
-    forward: 0.75   // Vysunutie dopredu (ak plamene trčia vzadu, zmeň napr. na -0.35)
+    height:  SKULL_HEIGHT * 0.5417, // 0.1625
+    spacing: SKULL_HEIGHT * 0.1583, // 0.0475
+    forward: SKULL_HEIGHT * 0.3125  // 0.0938
 };
 
 // ==========================================
@@ -701,14 +729,14 @@ const SKULL_EYES = {
 // ==========================================
 const electricUpdateFunction = (particle, dt) => {
     // Rýchle, chaotické trhnutie do náhodného smeru (elektrický výboj)
-    particle.position.x += (Math.random() - 0.5) * 0.15;
-    particle.position.y += (Math.random() - 0.5) * 0.15;
-    particle.position.z += (Math.random() - 0.5) * 0.15;
+    particle.position.x += (Math.random() - 0.5) * 0.04;
+    particle.position.y += (Math.random() - 0.5) * 0.04;
+    particle.position.z += (Math.random() - 0.5) * 0.04;
 };
 const electricParticles = new ParticleSystem(scene, electricUpdateFunction, 150);
 
 // Pozícia modrej kôpky
-const BLUE_CRYSTAL_POS = new THREE.Vector3(-2.4, 0.05, -1.8);
+const BLUE_CRYSTAL_POS = pileConfigs[3].pos;
 
 // ==========================================
 // 6. INTERAKCIA - KLIKANIE A ANIMÁCIE
@@ -768,7 +796,7 @@ function throwItemIntoCauldron(item) {
     // 2. Výlet hore (výška prispôsobená novému kotlíku)
     tl.to(item.position, {
         duration: 0.45,
-        y: LIQUID_Y + 2.2,
+        y: LIQUID_Y + 0.85,
         ease: "sine.out"
     }, 0);
 
@@ -799,7 +827,7 @@ function triggerReaction(colorHex, itemType) {
 
     gsap.killTweensOf(splashEffect);
     gsap.fromTo(splashEffect,
-        { strength: 0.5, progress: 0 },
+        { strength: 0.08, progress: 0 },
         { strength: 0, progress: 1, duration: 1.2, ease: "power2.out" }
     );
 
@@ -807,9 +835,9 @@ function triggerReaction(colorHex, itemType) {
     if (itemType === 'mushroom') {
         // Hríb -> Pomalý, široký oblak spór
         for (let i = 0; i < 60; i++) {
-            const vx = (Math.random() - 0.5) * 6;
-            const vy = Math.random() * 3 + 1; // Nevyletia moc vysoko
-            const vz = (Math.random() - 0.5) * 6;
+            const vx = (Math.random() - 0.5) * 2.0;
+            const vy = Math.random() * 1.1 + 0.4; // Nevyletia moc vysoko
+            const vz = (Math.random() - 0.5) * 2.0;
 
             sporeParticles.emit(1, {
                 position: new THREE.Vector3(0, LIQUID_Y, 0),
@@ -817,15 +845,15 @@ function triggerReaction(colorHex, itemType) {
                 color: reactionColor,
                 targetColor: new THREE.Color('#000000'),
                 maxLife: 2.0 + Math.random() * 2.0, // Žijú dlhšie
-                size: 15.0 + Math.random() * 10
+                size: 5.0 + Math.random() * 3.5
             });
         }
     } else {
         // Kryštál/Jantár/Zafír -> Agresívny, rýchly a vysoký výbuch iskier
         for (let i = 0; i < 100; i++) {
-            const vx = (Math.random() - 0.5) * 12; // Vyletia rýchlo do strán
-            const vy = Math.random() * 10 + 4;     // Vyletia vysoko
-            const vz = (Math.random() - 0.5) * 12;
+            const vx = (Math.random() - 0.5) * 3.8; // Vyletia rýchlo do strán
+            const vy = Math.random() * 3.2 + 1.4;     // Vyletia vysoko
+            const vz = (Math.random() - 0.5) * 3.8;
 
             sparkParticles.emit(1, {
                 position: new THREE.Vector3(0, LIQUID_Y, 0),
@@ -833,7 +861,7 @@ function triggerReaction(colorHex, itemType) {
                 color: reactionColor,
                 targetColor: new THREE.Color('#ffffff'), // Vyblednú do extrémnej bielej
                 maxLife: 0.8 + Math.random() * 0.8, // Zmiznú rýchlo
-                size: 25.0 + Math.random() * 15 // Sú väčšie
+                size: 7.5 + Math.random() * 4.5
             });
         }
     }
@@ -891,28 +919,28 @@ function animate() {
     // --- ELEKTRICKÉ ISKRY OKOLO MODRÉHO KRYŠTÁLU ---
     // Výboj nastane len občas (v cca 30 % snímkov), aby to len praskalo
     if (Math.random() < 0.3) {
-        // Náhodná výška a rozptyl pozdĺž 4-metrového kryštálu
-        const sparkY = BLUE_CRYSTAL_POS.y + 0.8 + Math.random() * 3.8;
-        const sparkX = BLUE_CRYSTAL_POS.x + (Math.random() - 0.5) * 1.5;
-        const sparkZ = BLUE_CRYSTAL_POS.z + (Math.random() - 0.5) * 1.5;
+        // Náhodná výška a rozptyl pozdĺž kryštálu
+        const sparkY = BLUE_CRYSTAL_POS.y + 0.12 + Math.random() * 0.52;
+        const sparkX = BLUE_CRYSTAL_POS.x + (Math.random() - 0.5) * 0.55;
+        const sparkZ = BLUE_CRYSTAL_POS.z + (Math.random() - 0.5) * 0.55;
 
         // Vystrelíme 2 malé bleskové iskričky
         for (let i = 0; i < 2; i++) {
             electricParticles.emit(1, {
                 position: new THREE.Vector3(
-                    sparkX + (Math.random() - 0.5) * 0.15,
-                    sparkY + (Math.random() - 0.5) * 0.15,
-                    sparkZ + (Math.random() - 0.5) * 0.15
+                    sparkX + (Math.random() - 0.5) * 0.04,
+                    sparkY + (Math.random() - 0.5) * 0.04,
+                    sparkZ + (Math.random() - 0.5) * 0.04
                 ),
                 velocity: new THREE.Vector3(
-                    (Math.random() - 0.5) * 1.0,
-                    (Math.random() - 0.5) * 1.0,
-                    (Math.random() - 0.5) * 1.0
+                    (Math.random() - 0.5) * 0.35,
+                    (Math.random() - 0.5) * 0.35,
+                    (Math.random() - 0.5) * 0.35
                 ),
                 color: new THREE.Color('#88e5ff'),       // Ostrá elektrická bielo-modrá
                 targetColor: new THREE.Color('#002266'), // Rýchlo zhasne do tmavej modrej
                 maxLife: 0.1 + Math.random() * 0.08,    // Extrémne krátky život (okamih)
-                size: 7.0 + Math.random() * 3.0          // Malé ostré iskry
+                size: 2.5 + Math.random() * 1.5          // Malé ostré iskry
             });
         }
     }
@@ -922,26 +950,26 @@ function animate() {
         bubbleTimer -= deltaTime;
         if (bubbleTimer <= 0) {
             const angle = Math.random() * Math.PI * 2;
-            const radius = Math.sqrt(Math.random()) * (1.3 * LIQUID_SCALE);
+            const radius = Math.sqrt(Math.random()) * (LIQUID_RADIUS * 0.72);
             const bx = Math.cos(angle) * radius;
             const by = Math.sin(angle) * radius;
 
             bubbles.push({
-                x: bx / LIQUID_SCALE, // Prepocet kvoli scaled hladine
-                y: by / LIQUID_SCALE,
+                x: bx,
+                y: by,
                 life: 0,
                 maxLife: 0.6 + Math.random() * 0.4,
-                strength: 0.18 + Math.random() * 0.15
+                strength: 0.035 + Math.random() * 0.03
             });
 
             // Častica pary priamo z hladiny LIQUID_Y
             vaporParticles.emit(1, {
-                position: new THREE.Vector3(bx, LIQUID_Y + 0.1, by),
-                velocity: new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.6, (Math.random() - 0.5) * 0.2),
+                position: new THREE.Vector3(bx, LIQUID_Y + 0.04, by),
+                velocity: new THREE.Vector3((Math.random() - 0.5) * 0.1, 0.35, (Math.random() - 0.5) * 0.1),
                 color: liquidMaterial.color.clone(),
                 targetColor: new THREE.Color('#000000'),
                 maxLife: 1.2,
-                size: 12.0
+                size: 4.5
             });
 
             bubbleTimer = 0.15 + Math.random() * 0.3;
@@ -961,14 +989,14 @@ function animate() {
         const y = liquidBasePositions[i + 1];
 
         const dist = Math.sqrt(x * x + y * y);
-        const damp = Math.max(0, 1.0 - (dist / 1.9));
+        const damp = Math.max(0, 1.0 - (dist / LIQUID_RADIUS));
 
         const baseWave = (
-            Math.sin(x * 3.0 + elapsedTime * 4.0) * 0.1 +
-            Math.cos(y * 3.0 + elapsedTime * 3.0) * 0.1
+            Math.sin(x * 8.2 + elapsedTime * 4.0) * 0.018 +
+            Math.cos(y * 8.2 + elapsedTime * 3.0) * 0.018
         );
 
-        const impactWave = Math.sin(dist * 12.0 - splashEffect.progress * 22.0) * splashEffect.strength;
+        const impactWave = Math.sin(dist * 33.0 - splashEffect.progress * 22.0) * splashEffect.strength;
 
         let bubbleWave = 0;
         for (let b = 0; b < bubbles.length; b++) {
@@ -977,13 +1005,13 @@ function animate() {
             const dy = y - bub.y;
             const distSq = dx * dx + dy * dy;
 
-            if (distSq < 0.6) {
+            if (distSq < 0.05) {
                 const distToBub = Math.sqrt(distSq);
                 const progress = bub.life / bub.maxLife;
                 const currentStrength = bub.strength * (1.0 - progress);
-                const falloff = Math.max(0, 1.0 - (distToBub / 0.77));
+                const falloff = Math.max(0, 1.0 - (distToBub / 0.224));
 
-                bubbleWave += Math.sin(distToBub * 18.0 - progress * 15.0) * currentStrength * falloff;
+                bubbleWave += Math.sin(distToBub * 50.0 - progress * 15.0) * currentStrength * falloff;
             }
         }
 
@@ -995,12 +1023,12 @@ function animate() {
 
     // Oheň pod kotlíkom
     fireParticles.emit(2, {
-        position: new THREE.Vector3((Math.random() - 0.5) * 1.5, 0, (Math.random() - 0.5) * 1.5),
-        velocity: new THREE.Vector3(0, 0.8, 0),
+        position: new THREE.Vector3((Math.random() - 0.5) * 0.42, 0.06, (Math.random() - 0.5) * 0.42),
+        velocity: new THREE.Vector3(0, 0.35, 0),
         color: new THREE.Color('#ff2a00'),
         targetColor: new THREE.Color('#ffaa00'),
-        maxLife: 1.0 + Math.random() * 0.5,
-        size: 30.0 + Math.random() * 15
+        maxLife: 0.75 + Math.random() * 0.35,
+        size: 9.0 + Math.random() * 4.5
     });
 // --- ZELENÉ PLAMENE Z OČÍ LEBKY (Decentné a jemné) ---
     // Emitujeme len v 50 % snímkov, aby sa častice nekopili do bielej machule
@@ -1012,11 +1040,11 @@ function animate() {
                 SKULL_BASE.y + SKULL_EYES.height,
                 SKULL_BASE.z + SKULL_EYES.forward
             ),
-            velocity: new THREE.Vector3(0, 0.25, 0), // Pomalšie stúpanie
+            velocity: new THREE.Vector3(0, 0.06, 0), // Pomalšie stúpanie
             color: new THREE.Color('#109930'),       // Tmavšia zelená (neprepáli Bloom)
             targetColor: new THREE.Color('#000000'), // Zhasne do tmy
-            maxLife: 0.35 + Math.random() * 0.15,   // Žijú len chvíľku
-            size: 6.0 + Math.random() * 3.0          // Zmenšené z 16 na 6-9
+            maxLife: 0.30 + Math.random() * 0.15,   // Žijú len chvíľku
+            size: 1.6 + Math.random() * 0.8
         });
 
         // Pravé oko
@@ -1026,32 +1054,32 @@ function animate() {
                 SKULL_BASE.y + SKULL_EYES.height,
                 SKULL_BASE.z + SKULL_EYES.forward
             ),
-            velocity: new THREE.Vector3(0, 0.25, 0),
+            velocity: new THREE.Vector3(0, 0.06, 0),
             color: new THREE.Color('#109930'),
             targetColor: new THREE.Color('#000000'),
-            maxLife: 0.35 + Math.random() * 0.15,
-            size: 6.0 + Math.random() * 3.0
+            maxLife: 0.30 + Math.random() * 0.15,
+            size: 1.6 + Math.random() * 0.8
         });
     }
 
     // Priebežný magický opar priamo z novej hladiny LIQUID_Y
     vaporParticles.emit(1, {
         position: new THREE.Vector3(
-            (Math.random() - 0.5) * (2.2 * LIQUID_SCALE),
+            (Math.random() - 0.5) * (LIQUID_RADIUS * 1.5),
             LIQUID_Y,
-            (Math.random() - 0.5) * (2.2 * LIQUID_SCALE)
+            (Math.random() - 0.5) * (LIQUID_RADIUS * 1.5)
         ),
-        velocity: new THREE.Vector3(0, 0.4, 0),
+        velocity: new THREE.Vector3(0, 0.25, 0),
         color: liquidMaterial.color.clone(),
         targetColor: new THREE.Color('#000000'),
         maxLife: 2.0 + Math.random(),
-        size: 10.0 + Math.random() * 5
+        size: 3.5 + Math.random() * 2.0
     });
 
 // ... koniec animate()
     if (selectorArrow) {
         selectorArrow.rotation.y = elapsedTime * 3.0;
-        selectorArrow.position.y = 0.9 + Math.sin(elapsedTime * 6.0) * 0.08;
+        selectorArrow.position.y = 0.88 + Math.sin(elapsedTime * 6.0) * 0.04;
     }
 
     fireParticles.update(deltaTime);
@@ -1063,6 +1091,7 @@ function animate() {
 
 
 
+    environment.update(elapsedTime);
     controls.update();
     composer.render();
 }
