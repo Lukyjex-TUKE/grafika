@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "combine-floor": "node scripts/add_floor_to_glb.js"
   },
   "devDependencies": {
     "vite": "^8.3.6"

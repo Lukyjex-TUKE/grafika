@@ -3,10 +3,6 @@ import * as THREE from 'three';
 const PROFILE_BINS = 32;
 const PROFILE_HEIGHT = 1.24;
 
-/**
- * Tracks the cauldron's outer radial silhouette across height so fire particles
- * can burn underneath the bowl and flow upward around its outer wall.
- */
 export function createCauldronProfile(floorY = 0.02) {
     const minY = floorY + 0.02;
     const maxY = minY + PROFILE_HEIGHT;

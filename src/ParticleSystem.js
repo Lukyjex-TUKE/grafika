@@ -16,7 +16,6 @@ export class ParticleSystem {
         this.geometry.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
         this.geometry.setAttribute('size', new THREE.BufferAttribute(this.sizes, 1));
 
-        // Voxel/Pixel-art textúra
         const canvas = document.createElement('canvas');
         canvas.width = 8;
         canvas.height = 8;
@@ -105,8 +104,6 @@ export class ParticleSystem {
             this.positions[activeCount * 3 + 2] = p.position.z;
 
             const lifeRatio = p.life / p.maxLife;
-
-            // Zmenšovanie častice do stratena
             this.sizes[activeCount] = p.baseSize * (1.0 - lifeRatio);
 
             const currentColor = p.color.clone().lerp(p.targetColor, lifeRatio);
