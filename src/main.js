@@ -11,6 +11,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'; // <--- TOTO PRIDAJ
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { loadAlchemistEnvironment } from './environment.js';
+import { createCauldronProfile } from './VolumetricFire.js';
 
 // ==========================================
 // 1. ZÁKLADNÝ SETUP
@@ -20,7 +21,7 @@ scene.background = new THREE.Color('#101018');
 const fbxLoader = new FBXLoader();
 
 const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 60);
-camera.position.set(0, 3.5, 5.0);
+camera.position.set(2.25, 4.0, 2.25);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -340,6 +341,7 @@ gltfLoader.load(
         cauldronGroup.scale.setScalar(CAULDRON_SCALE);
 
         scene.add(cauldronGroup);
+        cauldronProfile.updateFromModel(cauldronGroup);
         console.log('Nový kotlík úspešne osadený do scény!');
     },
     undefined,
@@ -348,8 +350,27 @@ gltfLoader.load(
     }
 );
 
-// --- NAČÍTANIE POLIENOK (GLTF) ---
+// --- NAČÍTANIE POLIENOK (GLTF) & SYSTÉM KÚRENIA ---
 const LOG_SCALE = 0.09;
+const INITIAL_LOGS = 3;
+const MAX_LOGS = 9;
+const LOG_BURN_INTERVAL = 30.0; // sekúnd na spálenie 1 polena
+const LOG_PILE_POS = new THREE.Vector3(1.35, FLOOR_Y, -1.15);
+
+let activeLogs = INITIAL_LOGS;
+let logBurnTimer = 0;
+let logTemplate = null;
+const campfireLogs = [];
+const logCountEl = document.getElementById('log-count');
+
+function updateLogDisplay() {
+    if (logCountEl) {
+        logCountEl.textContent = String(activeLogs);
+    }
+    for (let i = 0; i < campfireLogs.length; i++) {
+        campfireLogs[i].visible = i < activeLogs;
+    }
+}
 
 gltfLoader.load(
     '/wood_log.glb',
@@ -373,23 +394,69 @@ gltfLoader.load(
         const logPivot = new THREE.Group();
         logPivot.add(baseLog);
         logPivot.scale.setScalar(LOG_SCALE);
+        logTemplate = logPivot;
 
+        // 1. Ohnisko pod kotlíkom (až 9 pozícií pre polená)
         const campfireGroup = new THREE.Group();
         campfireGroup.position.set(0, FLOOR_Y + 0.078, 0);
 
-        const logCount = 5;
-        for (let i = 0; i < logCount; i++) {
+        for (let i = 0; i < MAX_LOGS; i++) {
             const logClone = logPivot.clone();
-            const angle = (i / logCount) * Math.PI * 2;
-            const distance = 0.26;
-
-            logClone.position.set(Math.cos(angle) * distance, 0, Math.sin(angle) * distance);
-            logClone.rotation.y = -angle + Math.PI / 2;
-
+            if (i < 6) {
+                const angle = (i / 6) * Math.PI * 2;
+                const distance = 0.26;
+                logClone.position.set(Math.cos(angle) * distance, 0, Math.sin(angle) * distance);
+                logClone.rotation.y = -angle + Math.PI / 2;
+            } else {
+                const topIndex = i - 6;
+                const angle = (topIndex / 3) * Math.PI * 2 + 0.5;
+                const distance = 0.19;
+                logClone.position.set(Math.cos(angle) * distance, 0.055, Math.sin(angle) * distance);
+                logClone.rotation.y = -angle + Math.PI / 2;
+                logClone.rotation.z = 0.18;
+            }
+            campfireLogs.push(logClone);
             campfireGroup.add(logClone);
         }
 
         scene.add(campfireGroup);
+        updateLogDisplay();
+
+        // 2. Nekonečná kopa polien vedľa kotlíka (klikateľná)
+        const logPileGroup = new THREE.Group();
+        logPileGroup.position.copy(LOG_PILE_POS);
+        logPileGroup.rotation.y = -0.45;
+
+        const pileLayout = [
+            { pos: [-0.14, 0.06,  0.00], rot: [0, 0.05, 0] },
+            { pos: [ 0.00, 0.06,  0.02], rot: [0, -0.04, 0] },
+            { pos: [ 0.14, 0.06, -0.01], rot: [0, 0.08, 0] },
+            { pos: [-0.07, 0.16,  0.00], rot: [0, -0.06, 0] },
+            { pos: [ 0.07, 0.16,  0.01], rot: [0, 0.03, 0] },
+            { pos: [ 0.00, 0.26,  0.00], rot: [0, 0.02, 0] }
+        ];
+
+        pileLayout.forEach((slot) => {
+            const pileLog = logPivot.clone();
+            pileLog.position.set(...slot.pos);
+            pileLog.rotation.set(...slot.rot);
+            pileLog.traverse((child) => {
+                if (child.isMesh) {
+                    child.userData = { isLogPile: true };
+                    interactableObjects.push(child);
+                }
+            });
+            logPileGroup.add(pileLog);
+        });
+
+        scene.add(logPileGroup);
+        const logPileIndex = pileConfigs.length;
+        piles[logPileIndex] = {
+            basePos: LOG_PILE_POS,
+            color: '#ff7b00',
+            isLogPile: true
+        };
+        if (logPileIndex === selectedPileIndex) updateSelection();
     },
     undefined,
     (error) => {
@@ -398,56 +465,9 @@ gltfLoader.load(
 );
 
 // ==========================================
-// NÁHĽAD 4 NOVÝCH ITEMOV (VPREDU PRED KOTLÍKOM)
+// NÁHĽADOVÉ KONŠTANTY PRE LEBKU
 // ==========================================
-const SKULL_HEIGHT = 0.30;
-const SKULL_BASE = new THREE.Vector3(-1.45, FLOOR_Y, 1.95);
-
-const previewItems = [
-    { file: '/low-poly_skull.glb', pos: SKULL_BASE.clone(), height: SKULL_HEIGHT }
-];
-
-previewItems.forEach(item => {
-    gltfLoader.load(
-        item.file,
-        (gltf) => {
-            const model = gltf.scene;
-
-            // 1. Zmeriame rozmery modelu
-            const box = new THREE.Box3().setFromObject(model);
-            const size = box.getSize(new THREE.Vector3());
-            const center = box.getCenter(new THREE.Vector3());
-
-            // 2. Vycentrujeme X a Z, ale spodok položíme presne na Y = 0 (podlahu)
-            model.position.x = -center.x;
-            model.position.z = -center.z;
-            model.position.y = -box.min.y;
-
-            const wrapper = new THREE.Group();
-            wrapper.add(model);
-
-            // 3. Nastavenie jednotnej výšky v mierke 1:1
-            const scale = item.height / (size.y || 1);
-            wrapper.scale.set(scale, scale, scale);
-
-            // 4. Umiestnenie na podlahe pred kotlíkom
-            wrapper.position.copy(item.pos);
-
-            // 5. Zapnutie tieňov
-            model.traverse((child) => {
-                if (child.isMesh) {
-                    child.castShadow = true;
-                    child.receiveShadow = true;
-                }
-            });
-
-            scene.add(wrapper);
-            console.log(`Načítaný náhľad: ${item.file}`);
-        },
-        undefined,
-        (err) => console.error(`Chyba pri načítaní ${item.file}:`, err)
-    );
-});
+const SKULL_EYE_COLOR = '#9922ff';
 
 // ==========================================
 // 3. REÁLNA 3D VODA & NASTAVENIE ROZMEROV
@@ -493,6 +513,7 @@ const splashEffect = {
 
 // --- BUBLE-SYSTÉM PRI VARENÍ ---
 let itemsInCauldron = 0;
+let hasBlueCrystalInCauldron = false;
 const bubbles = [];
 let bubbleTimer = 0;
 
@@ -526,6 +547,8 @@ function normalizeModel(gltfScene, targetHeight = ITEM_HEIGHT) {
     return pivotGroup;
 }
 
+let skullEyePositions = null;
+
 // 2. FUNKCIA NA STAVANIE KÔPOK
 function createPileFromModel(basePos, normalizedModel, type, color, pileIndex) {
     const group = new THREE.Group();
@@ -545,10 +568,10 @@ function createPileFromModel(basePos, normalizedModel, type, color, pileIndex) {
         { pos: new THREE.Vector3(-0.16, 0.19,  0.10) },
         { pos: new THREE.Vector3( 0.16, 0.19,  0.10) },
         { pos: new THREE.Vector3( 0.00, 0.19, -0.16) },
-        { pos: new THREE.Vector3( 0.00, 0.44,  0.00) } // Vrchný kus hríbu/kryštálu
+        { pos: new THREE.Vector3( 0.00, 0.44,  0.00) } // Vrchný kus hríbu/kryštálu/lebky
     ];
 
-    offsets.forEach(offset => {
+    offsets.forEach((offset, idx) => {
         const piece = normalizedModel.clone();
         piece.position.copy(offset.pos);
 
@@ -563,6 +586,18 @@ function createPileFromModel(basePos, normalizedModel, type, color, pileIndex) {
             }
         });
         group.add(piece);
+
+        if (type === 'skull' && idx === offsets.length - 1) {
+            const leftEye = new THREE.Vector3(-SKULL_EYES.spacing, SKULL_EYES.offsetY, SKULL_EYES.forward)
+                .applyQuaternion(piece.quaternion)
+                .add(piece.position)
+                .add(group.position);
+            const rightEye = new THREE.Vector3(SKULL_EYES.spacing, SKULL_EYES.offsetY, SKULL_EYES.forward)
+                .applyQuaternion(piece.quaternion)
+                .add(piece.position)
+                .add(group.position);
+            skullEyePositions = { left: leftEye, right: rightEye };
+        }
     });
 
     scene.add(group);
@@ -571,12 +606,13 @@ function createPileFromModel(basePos, normalizedModel, type, color, pileIndex) {
     if (pileIndex === selectedPileIndex) updateSelection();
 }
 
-// 3. KONFIGURÁCIA KÔPOK A NAČÍTANIE
+// 3. KONFIGURÁCIA KÔPOK A NAČÍTANIE (Všetky vpredu pred kotlíkom, viditeľné z kamery)
 const pileConfigs = [
-    { file: '/crystal_green.glb', pos: new THREE.Vector3( 1.55, FLOOR_Y,  0.05), color: '#00ffaa', type: 'crystal' },
-    { file: '/crystal_multi.glb', pos: new THREE.Vector3( 1.15, FLOOR_Y,  1.30), color: '#ffcc00', type: 'amber' },
-    { file: '/mushroom_red.glb',  pos: new THREE.Vector3(-1.45, FLOOR_Y,  0.95), color: '#ff0055', type: 'mushroom' },
-    { file: '/crystal_blue.glb',  pos: new THREE.Vector3(-1.25, FLOOR_Y, -0.95), color: '#00aaff', type: 'sapphire' }
+    { file: '/crystal_green.glb',  pos: new THREE.Vector3( 1.72, FLOOR_Y, -0.30), color: '#00ffaa', type: 'crystal' },
+    { file: '/crystal_multi.glb',  pos: new THREE.Vector3( 1.62, FLOOR_Y,  0.66), color: '#ffcc00', type: 'amber' },
+    { file: '/mushroom_red.glb',   pos: new THREE.Vector3( 1.03, FLOOR_Y,  1.42), color: '#ff0055', type: 'mushroom' },
+    { file: '/crystal_blue.glb',   pos: new THREE.Vector3( 0.12, FLOOR_Y,  1.75), color: '#00aaff', type: 'sapphire' },
+    { file: '/low-poly_skull.glb', pos: new THREE.Vector3(-0.82, FLOOR_Y,  1.55), color: '#aa33ff', type: 'skull' }
 ];
 
 pileConfigs.forEach((config, index) => {
@@ -668,17 +704,35 @@ const fireLight = new THREE.PointLight('#ff7b00', 5.0, 10, 2);
 fireLight.position.set(0, 0.28, 0);
 scene.add(fireLight);
 
-const liquidLight = new THREE.PointLight(INITIAL_LIQUID_COLOR, 2.2, 5.5, 2);
+const liquidLight = new THREE.PointLight(INITIAL_LIQUID_COLOR, 0, 5.5, 2);
 liquidLight.position.set(0, LIQUID_Y + 0.25, 0);
 scene.add(liquidLight);
 
 // ==========================================
 // 5. ČASTICOVÉ SYSTÉMY
 // ==========================================
+const cauldronProfile = createCauldronProfile(FLOOR_Y);
+
 const fireUpdateFunction = (particle, dt) => {
-    particle.velocity.y += 0.65 * dt;
-    particle.position.x += Math.sin(particle.life * 10 + particle.seed * 100) * 0.004;
-    particle.position.z += Math.cos(particle.life * 10 + particle.seed * 100) * 0.004;
+    particle.velocity.y += 0.75 * dt;
+    particle.position.x += Math.sin(particle.life * 10 + particle.seed * 100) * 0.005;
+    particle.position.z += Math.cos(particle.life * 10 + particle.seed * 100) * 0.005;
+
+    // Guide fire particles to flow around the outside of the cauldron hull
+    const cauldronR = cauldronProfile.getRadiusAtY(particle.position.y);
+    if (cauldronR > 0.03) {
+        const r = Math.hypot(particle.position.x, particle.position.z);
+        const targetR = cauldronR + 0.045 + particle.seed * 0.06;
+        if (r < targetR) {
+            const angle = r > 0.001
+                ? Math.atan2(particle.position.z, particle.position.x)
+                : particle.seed * Math.PI * 2;
+            particle.position.x = Math.cos(angle) * targetR;
+            particle.position.z = Math.sin(angle) * targetR;
+            particle.velocity.x += Math.cos(angle) * 0.35 * dt;
+            particle.velocity.z += Math.sin(angle) * 0.35 * dt;
+        }
+    }
 };
 const fireParticles = new ParticleSystem(scene, fireUpdateFunction);
 
@@ -706,7 +760,7 @@ const sparkUpdateFunction = (particle, dt) => {
 const sparkParticles = new ParticleSystem(scene, sparkUpdateFunction, 1000);
 
 // ==========================================
-// ZELENÝ OHEŇ V OČIACH LEBKY
+// FIALOVÝ OHEŇ V OČIACH LEBKY
 // ==========================================
 const skullFireUpdateFunction = (particle, dt) => {
     // Plamienky stúpajú hore
@@ -719,9 +773,9 @@ const skullFireParticles = new ParticleSystem(scene, skullFireUpdateFunction, 30
 
 // >>> TUTO DOLADÍŠ PRESNÚ POLOHU OČÍ, AK BY BOLI KÚSOK VEDĽA <<<
 const SKULL_EYES = {
-    height:  SKULL_HEIGHT * 0.5417, // 0.1625
-    spacing: SKULL_HEIGHT * 0.1583, // 0.0475
-    forward: SKULL_HEIGHT * 0.3125  // 0.0938
+    offsetY: ITEM_HEIGHT * 0.0417,
+    spacing: ITEM_HEIGHT * 0.1583,
+    forward: ITEM_HEIGHT * 0.3125
 };
 
 // ==========================================
@@ -738,11 +792,37 @@ const electricParticles = new ParticleSystem(scene, electricUpdateFunction, 150)
 // Pozícia modrej kôpky
 const BLUE_CRYSTAL_POS = pileConfigs[3].pos;
 
+function emitElectricSparks(sparkX, sparkY, sparkZ, count = 2, sizeBase = 2.5) {
+    for (let i = 0; i < count; i++) {
+        electricParticles.emit(1, {
+            position: new THREE.Vector3(
+                sparkX + (Math.random() - 0.5) * 0.04,
+                sparkY + (Math.random() - 0.5) * 0.04,
+                sparkZ + (Math.random() - 0.5) * 0.04
+            ),
+            velocity: new THREE.Vector3(
+                (Math.random() - 0.5) * 0.35,
+                (Math.random() - 0.5) * 0.35,
+                (Math.random() - 0.5) * 0.35
+            ),
+            color: new THREE.Color('#88e5ff'),       // Ostrá elektrická bielo-modrá
+            targetColor: new THREE.Color('#002266'), // Rýchlo zhasne do tmavej modrej
+            maxLife: 0.1 + Math.random() * 0.08,    // Extrémne krátky život (okamih)
+            size: sizeBase + Math.random() * 1.5     // Malé ostré iskry
+        });
+    }
+}
+
 // ==========================================
 // 6. INTERAKCIA - KLIKANIE A ANIMÁCIE
 // ==========================================
 function spawnAndThrow(pileIndex) {
     const pile = piles[pileIndex];
+    if (!pile) return;
+    if (pile.isLogPile) {
+        addLogToFire();
+        return;
+    }
     const projectile = pile.createProjectile();
     projectile.position.copy(pile.spawnPos);
     scene.add(projectile);
@@ -750,11 +830,12 @@ function spawnAndThrow(pileIndex) {
 }
 
 window.addEventListener('keydown', (event) => {
+    if (piles.length === 0) return;
     if (event.code === 'ArrowRight' || event.code === 'KeyD') {
-        selectedPileIndex = (selectedPileIndex + 1) % piles.length;
+        selectedPileIndex = (selectedPileIndex - 1 + piles.length) % piles.length;
         updateSelection();
     } else if (event.code === 'ArrowLeft' || event.code === 'KeyA') {
-        selectedPileIndex = (selectedPileIndex - 1 + piles.length) % piles.length;
+        selectedPileIndex = (selectedPileIndex + 1) % piles.length;
         updateSelection();
     } else if (event.code === 'Space') {
         event.preventDefault();
@@ -774,13 +855,55 @@ window.addEventListener('click', (event) => {
 
     if (intersects.length > 0) {
         const clickedPiece = intersects[0].object;
-        if (clickedPiece.userData.isPile) {
+        if (clickedPiece.userData.isLogPile) {
+            selectedPileIndex = pileConfigs.length;
+            updateSelection();
+            addLogToFire();
+        } else if (clickedPiece.userData.isPile) {
             selectedPileIndex = clickedPiece.userData.pileIndex;
             updateSelection();
             spawnAndThrow(selectedPileIndex);
         }
     }
 });
+
+function addLogToFire() {
+    if (activeLogs >= MAX_LOGS) return;
+
+    activeLogs++;
+    updateLogDisplay();
+
+    if (!logTemplate) return;
+    const tossedLog = logTemplate.clone();
+    tossedLog.position.copy(LOG_PILE_POS).add(new THREE.Vector3(0, 0.28, 0));
+    scene.add(tossedLog);
+
+    const tl = gsap.timeline({
+        onComplete: () => scene.remove(tossedLog)
+    });
+    tl.to(tossedLog.position, {
+        duration: 0.42,
+        x: 0,
+        z: 0,
+        ease: 'power1.inOut'
+    }, 0);
+    tl.to(tossedLog.position, {
+        duration: 0.21,
+        y: FLOOR_Y + 0.48,
+        ease: 'sine.out'
+    }, 0);
+    tl.to(tossedLog.position, {
+        duration: 0.21,
+        y: FLOOR_Y + 0.08,
+        ease: 'power2.in'
+    }, 0.21);
+    tl.to(tossedLog.rotation, {
+        duration: 0.42,
+        x: '+=2.2',
+        y: '+=2.8',
+        ease: 'none'
+    }, 0);
+}
 
 function throwItemIntoCauldron(item) {
     const tl = gsap.timeline();
@@ -822,6 +945,9 @@ function throwItemIntoCauldron(item) {
 
 function triggerReaction(colorHex, itemType) {
     itemsInCauldron++;
+    if (itemType === 'sapphire') {
+        hasBlueCrystalInCauldron = true;
+    }
 
     const reactionColor = new THREE.Color(colorHex);
 
@@ -875,7 +1001,11 @@ function triggerReaction(colorHex, itemType) {
 // ==========================================
 document.getElementById('reset-btn').addEventListener('click', () => {
     itemsInCauldron = 0;
+    hasBlueCrystalInCauldron = false;
     bubbles.length = 0;
+    activeLogs = INITIAL_LOGS;
+    logBurnTimer = 0;
+    updateLogDisplay();
 
     const baseColor = new THREE.Color(INITIAL_LIQUID_COLOR);
     gsap.to(liquidMaterial.color, { r: baseColor.r, g: baseColor.g, b: baseColor.b, duration: 1 });
@@ -923,30 +1053,35 @@ function animate() {
         const sparkY = BLUE_CRYSTAL_POS.y + 0.12 + Math.random() * 0.52;
         const sparkX = BLUE_CRYSTAL_POS.x + (Math.random() - 0.5) * 0.55;
         const sparkZ = BLUE_CRYSTAL_POS.z + (Math.random() - 0.5) * 0.55;
-
-        // Vystrelíme 2 malé bleskové iskričky
-        for (let i = 0; i < 2; i++) {
-            electricParticles.emit(1, {
-                position: new THREE.Vector3(
-                    sparkX + (Math.random() - 0.5) * 0.04,
-                    sparkY + (Math.random() - 0.5) * 0.04,
-                    sparkZ + (Math.random() - 0.5) * 0.04
-                ),
-                velocity: new THREE.Vector3(
-                    (Math.random() - 0.5) * 0.35,
-                    (Math.random() - 0.5) * 0.35,
-                    (Math.random() - 0.5) * 0.35
-                ),
-                color: new THREE.Color('#88e5ff'),       // Ostrá elektrická bielo-modrá
-                targetColor: new THREE.Color('#002266'), // Rýchlo zhasne do tmavej modrej
-                maxLife: 0.1 + Math.random() * 0.08,    // Extrémne krátky život (okamih)
-                size: 2.5 + Math.random() * 1.5          // Malé ostré iskry
-            });
-        }
+        emitElectricSparks(sparkX, sparkY, sparkZ, 2);
     }
 
-    // --- MAGICKÁ 3D VODA (S LOKÁLNYM BUBLANÍM) ---
-    if (itemsInCauldron > 0) {
+    // --- ELEKTRICKÉ ISKRY NA KOTLÍKU PO VHODENÍ MODRÉHO KRYŠTÁLU ---
+    if (hasBlueCrystalInCauldron && Math.random() < 0.45) {
+        const angle = Math.random() * Math.PI * 2;
+        const radius = Math.sqrt(Math.random()) * (LIQUID_RADIUS * 1.12);
+        const sparkX = Math.cos(angle) * radius;
+        const sparkZ = Math.sin(angle) * radius;
+        const sparkY = LIQUID_Y - 0.08 + Math.random() * 0.48;
+        emitElectricSparks(sparkX, sparkY, sparkZ, 2, 3.0);
+    }
+
+    // Spaľovanie polien každých 30 sekúnd & intenzita ohňa podľa počtu polien
+    if (activeLogs > 0) {
+        logBurnTimer += deltaTime;
+        if (logBurnTimer >= LOG_BURN_INTERVAL) {
+            logBurnTimer -= LOG_BURN_INTERVAL;
+            activeLogs = Math.max(0, activeLogs - 1);
+            updateLogDisplay();
+        }
+    } else {
+        logBurnTimer = 0;
+    }
+
+    const fireRatio = activeLogs / MAX_LOGS; // 0 pri 0 polenách, 1.0 pri 9 polenách (max = pôvodné 4 polená)
+
+    // --- MAGICKÁ 3D VODA (S LOKÁLNYM BUBLANÍM PODĽA INTENZITY OHŇA) ---
+    if (itemsInCauldron > 0 && activeLogs > 0) {
         bubbleTimer -= deltaTime;
         if (bubbleTimer <= 0) {
             const angle = Math.random() * Math.PI * 2;
@@ -959,20 +1094,26 @@ function animate() {
                 y: by,
                 life: 0,
                 maxLife: 0.6 + Math.random() * 0.4,
-                strength: 0.035 + Math.random() * 0.03
+                strength: (0.02 + 0.055 * fireRatio) + Math.random() * (0.015 + 0.04 * fireRatio)
             });
 
             // Častica pary priamo z hladiny LIQUID_Y
             vaporParticles.emit(1, {
                 position: new THREE.Vector3(bx, LIQUID_Y + 0.04, by),
-                velocity: new THREE.Vector3((Math.random() - 0.5) * 0.1, 0.35, (Math.random() - 0.5) * 0.1),
+                velocity: new THREE.Vector3(
+                    (Math.random() - 0.5) * (0.08 + 0.08 * fireRatio),
+                    0.25 + 0.35 * fireRatio,
+                    (Math.random() - 0.5) * (0.08 + 0.08 * fireRatio)
+                ),
                 color: liquidMaterial.color.clone(),
                 targetColor: new THREE.Color('#000000'),
-                maxLife: 1.2,
-                size: 4.5
+                maxLife: 1.0 + 0.4 * fireRatio,
+                size: 3.5 + 3.0 * fireRatio
             });
 
-            bubbleTimer = 0.15 + Math.random() * 0.3;
+            const minDelay = 0.03 + (1.0 - fireRatio) * 0.32;
+            const randDelay = 0.06 + (1.0 - fireRatio) * 0.34;
+            bubbleTimer = minDelay + Math.random() * randDelay;
         }
     }
 
@@ -984,6 +1125,7 @@ function animate() {
     }
 
     const positions = liquidGeometry.attributes.position.array;
+    const baseWaveAmp = 0.014 + 0.016 * fireRatio;
     for (let i = 0; i < positions.length; i += 3) {
         const x = liquidBasePositions[i];
         const y = liquidBasePositions[i + 1];
@@ -992,8 +1134,8 @@ function animate() {
         const damp = Math.max(0, 1.0 - (dist / LIQUID_RADIUS));
 
         const baseWave = (
-            Math.sin(x * 8.2 + elapsedTime * 4.0) * 0.018 +
-            Math.cos(y * 8.2 + elapsedTime * 3.0) * 0.018
+            Math.sin(x * 8.2 + elapsedTime * 4.0) * baseWaveAmp +
+            Math.cos(y * 8.2 + elapsedTime * 3.0) * baseWaveAmp
         );
 
         const impactWave = Math.sin(dist * 33.0 - splashEffect.progress * 22.0) * splashEffect.strength;
@@ -1021,27 +1163,39 @@ function animate() {
     liquidGeometry.attributes.position.needsUpdate = true;
     liquidGeometry.computeVertexNormals();
 
-    // Oheň pod kotlíkom
-    fireParticles.emit(2, {
-        position: new THREE.Vector3((Math.random() - 0.5) * 0.42, 0.06, (Math.random() - 0.5) * 0.42),
-        velocity: new THREE.Vector3(0, 0.35, 0),
-        color: new THREE.Color('#ff2a00'),
-        targetColor: new THREE.Color('#ffaa00'),
-        maxLife: 0.75 + Math.random() * 0.35,
-        size: 9.0 + Math.random() * 4.5
-    });
-// --- ZELENÉ PLAMENE Z OČÍ LEBKY (Decentné a jemné) ---
+    const flicker = 1.0 + Math.sin(elapsedTime * 8.5) * 0.11 + Math.cos(elapsedTime * 19.0) * 0.05;
+    fireLight.intensity = activeLogs === 0 ? 0 : (1.5 + 4.6 * fireRatio) * flicker;
+
+    const emitCount = activeLogs === 0 ? 0 : Math.max(1, Math.round(6 * fireRatio));
+    for (let f = 0; f < emitCount; f++) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = Math.random() * (0.22 + 0.10 * fireRatio);
+        const radialSpeed = 0.06 + 0.073 * fireRatio;
+        fireParticles.emit(1, {
+            position: new THREE.Vector3(
+                Math.cos(angle) * dist,
+                FLOOR_Y + 0.05,
+                Math.sin(angle) * dist
+            ),
+            velocity: new THREE.Vector3(
+                Math.cos(angle) * radialSpeed,
+                0.22 + 0.28 * fireRatio,
+                Math.sin(angle) * radialSpeed
+            ),
+            color: new THREE.Color('#ff2a00'),
+            targetColor: new THREE.Color('#ff9900'),
+            maxLife: 0.48 + 0.33 * fireRatio + Math.random() * 0.3,
+            size: 3.0 + 2.7 * fireRatio + Math.random() * 3.0
+        });
+    }
+// --- FIALOVÉ PLAMENE Z OČÍ VRCHNEJ LEBKY (Decentné a jemné) ---
     // Emitujeme len v 50 % snímkov, aby sa častice nekopili do bielej machule
-    if (Math.random() < 0.5) {
+    if (skullEyePositions && Math.random() < 0.5) {
         // Ľavé oko
         skullFireParticles.emit(1, {
-            position: new THREE.Vector3(
-                SKULL_BASE.x - SKULL_EYES.spacing,
-                SKULL_BASE.y + SKULL_EYES.height,
-                SKULL_BASE.z + SKULL_EYES.forward
-            ),
+            position: skullEyePositions.left.clone(),
             velocity: new THREE.Vector3(0, 0.06, 0), // Pomalšie stúpanie
-            color: new THREE.Color('#109930'),       // Tmavšia zelená (neprepáli Bloom)
+            color: new THREE.Color(SKULL_EYE_COLOR), // Fialová (neprepáli Bloom)
             targetColor: new THREE.Color('#000000'), // Zhasne do tmy
             maxLife: 0.30 + Math.random() * 0.15,   // Žijú len chvíľku
             size: 1.6 + Math.random() * 0.8
@@ -1049,13 +1203,9 @@ function animate() {
 
         // Pravé oko
         skullFireParticles.emit(1, {
-            position: new THREE.Vector3(
-                SKULL_BASE.x + SKULL_EYES.spacing,
-                SKULL_BASE.y + SKULL_EYES.height,
-                SKULL_BASE.z + SKULL_EYES.forward
-            ),
+            position: skullEyePositions.right.clone(),
             velocity: new THREE.Vector3(0, 0.06, 0),
-            color: new THREE.Color('#109930'),
+            color: new THREE.Color(SKULL_EYE_COLOR),
             targetColor: new THREE.Color('#000000'),
             maxLife: 0.30 + Math.random() * 0.15,
             size: 1.6 + Math.random() * 0.8

@@ -84,7 +84,7 @@ export const WORKSHOP_LAYOUT = [
 
     // --- Zone 2: Heavy Storage Corner (Back-Left Corner) ---
     { asset: 'WoodenBarrel', pos: [-3.62, FLOOR_Y, -3.62], rot: [0, 0.2, 0] },
-    { asset: 'Lantern',      pos: [-3.62, BARREL_TOP_Y, -3.62], rot: [0, 0.2, 0] },
+    { asset: 'Lantern',      pos: [-3.62, BARREL_TOP_Y, -3.62], rot: [0, 0.2, 0], lanternLight: { intensity: 1.6, distance: 4.5 } },
     { asset: 'WoodenBarrel', pos: [-2.62, FLOOR_Y, -3.52], rot: [0, 0.3, 0] },
     { asset: 'ClothSack',    pos: [-2.62, BARREL_TOP_Y, -3.52], rot: [0, 0.5, 0] },
     { asset: 'WoodenBarrel', pos: [-3.72, FLOOR_Y, -2.58], rot: [0, -0.3, 0] },
@@ -140,9 +140,10 @@ export const WORKSHOP_LAYOUT = [
 
     // --- Zone 5: Wall-Mounted Torches ---
     { asset: 'Torch', pos: [0,     1.45, -4.05], rot: [0.36, 0, 0],  torchFlame: { intensity: 3.2 } },
-    { asset: 'Torch', pos: [-2.85, 1.32, -4.18], rot: [0.36, 0, 0],  torchFlame: { intensity: 3.2 } },
-    { asset: 'Torch', pos: [3.45,  1.32, -4.18], rot: [0.36, 0, 0],  torchFlame: { intensity: 3.2 } },
-    { asset: 'Torch', pos: [-4.05, 1.45,  0],    rot: [0, 0, -0.36], torchFlame: { intensity: 3.2 } }
+    //{ asset: 'Torch', pos: [-2.85, 1.32, -4.18], rot: [0.36, 0, 0],  torchFlame: { intensity: 3.2 } },
+    { asset: 'Torch', pos: [4.20,  1.32, -4.18], rot: [0.36, 0, 0],  torchFlame: { intensity: 3.2 } },
+    { asset: 'Torch', pos: [-4.05, 1.45,  0],    rot: [0, 0, -0.36], torchFlame: { intensity: 3.2 } },
+    { asset: 'Torch', pos: [-4.05, 1.45,  4.25],    rot: [0, 0, -0.36], torchFlame: { intensity: 3.2 } }
 ];
 
 const LANTERN_CORE_MATERIAL = new THREE.MeshStandardMaterial({
