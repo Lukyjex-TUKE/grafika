@@ -1,41 +1,29 @@
 import * as THREE from 'three';
 
-export function setupInput(camera, pilesController, { onAddLog, onReset }) {
+export function setupInput(camera, piles, onReset) {
     window.addEventListener('keydown', (event) => {
-        if (pilesController.pileCount === 0) return;
-        if (event.code === 'ArrowRight' || event.code === 'KeyD') {
-            pilesController.selectPrevious();
-        } else if (event.code === 'ArrowLeft' || event.code === 'KeyA') {
-            pilesController.selectNext();
-        } else if (event.code === 'Space') {
+        if (event.code === 'KeyA') piles.select(piles.selected + 1);
+        if (event.code === 'KeyD') piles.select(piles.selected - 1);
+        if (event.code === 'Space') {
             event.preventDefault();
-            pilesController.spawnAndThrow();
+            piles.throwItem(piles.selected);
         }
     });
 
     const raycaster = new THREE.Raycaster();
-    const mouse = new THREE.Vector2();
-
     window.addEventListener('click', (event) => {
         if (event.target.tagName !== 'CANVAS') return;
-        mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
-        mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+        const mouse = new THREE.Vector2(
+            (event.clientX / window.innerWidth) * 2 - 1,
+            -(event.clientY / window.innerHeight) * 2 + 1
+        );
         raycaster.setFromCamera(mouse, camera);
-        const intersects = raycaster.intersectObjects(pilesController.interactableObjects);
-
-        if (intersects.length > 0) {
-            const clickedPiece = intersects[0].object;
-            if (clickedPiece.userData.isLogPile) {
-                onAddLog();
-            } else if (clickedPiece.userData.isPile) {
-                pilesController.selectPile(clickedPiece.userData.pileIndex);
-                pilesController.spawnAndThrow(clickedPiece.userData.pileIndex);
-            }
+        const hit = raycaster.intersectObjects(piles.clickable)[0];
+        if (hit) {
+            piles.select(hit.object.userData.pileIndex);
+            piles.throwItem(hit.object.userData.pileIndex);
         }
     });
 
-    const resetBtn = document.getElementById('reset-btn');
-    if (resetBtn) {
-        resetBtn.addEventListener('click', onReset);
-    }
+    document.getElementById('reset-btn').addEventListener('click', onReset);
 }

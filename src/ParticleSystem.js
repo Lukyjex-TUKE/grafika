@@ -1,123 +1,62 @@
 import * as THREE from 'three';
+import { randomSpread } from './utils.js';
 
 export class ParticleSystem {
-    constructor(scene, updateFunction, maxParticles = 5000) {
-        this.scene = scene;
-        this.updateFunction = updateFunction;
-        this.maxParticles = maxParticles;
+    constructor(scene, { size = 0.1, gravity = 0, jitter = 0, max = 1000 }) {
+        this.gravity = gravity;
+        this.jitter = jitter;
+        this.max = max;
         this.particles = [];
-
-        this.positions = new Float32Array(maxParticles * 3);
-        this.colors = new Float32Array(maxParticles * 3);
-        this.sizes = new Float32Array(maxParticles);
+        this.onUpdate = null;
 
         this.geometry = new THREE.BufferGeometry();
-        this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
-        this.geometry.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
-        this.geometry.setAttribute('size', new THREE.BufferAttribute(this.sizes, 1));
+        this.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(max * 3), 3));
+        this.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(max * 3), 3));
 
-        const canvas = document.createElement('canvas');
-        canvas.width = 8;
-        canvas.height = 8;
-        const context = canvas.getContext('2d');
-
-        context.fillStyle = 'rgba(0,0,0,0)';
-        context.fillRect(0, 0, 8, 8);
-        context.fillStyle = '#ffffff';
-
-        context.fillRect(3, 1, 2, 6);
-        context.fillRect(1, 3, 6, 2);
-
-        const texture = new THREE.CanvasTexture(canvas);
-        texture.magFilter = THREE.NearestFilter;
-        texture.minFilter = THREE.NearestFilter;
-
-        this.material = new THREE.ShaderMaterial({
-            uniforms: {
-                pointTexture: { value: texture }
-            },
-            vertexShader: `
-                attribute float size;
-                attribute vec3 color;
-                varying vec3 vColor;
-                void main() {
-                    vColor = color;
-                    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                    gl_PointSize = size * (20.0 / -mvPosition.z); 
-                    gl_Position = projectionMatrix * mvPosition;
-                }
-            `,
-            fragmentShader: `
-                uniform sampler2D pointTexture;
-                varying vec3 vColor;
-                void main() {
-                    vec4 texColor = texture2D(pointTexture, gl_PointCoord);
-                    if (texColor.a < 0.1) discard;
-                    gl_FragColor = vec4(vColor, 1.0);
-                }
-            `,
+        const material = new THREE.PointsMaterial({
+            size,
+            vertexColors: true,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
-            transparent: true,
+            transparent: true
+        });
+        scene.add(new THREE.Points(this.geometry, material));
+    }
+
+    emit({ position, velocity, color, endColor = '#000000', life = 1 }) {
+        if (this.particles.length >= this.max) return;
+        this.particles.push({
+            position: position.clone(),
+            velocity: velocity.clone(),
+            color: new THREE.Color(color),
+            endColor: new THREE.Color(endColor),
+            age: 0,
+            life
+        });
+    }
+
+    update(dt) {
+        this.particles = this.particles.filter((p) => p.age < p.life);
+
+        const positions = this.geometry.attributes.position;
+        const colors = this.geometry.attributes.color;
+
+        this.particles.forEach((p, i) => {
+            p.age += dt;
+            p.velocity.y += this.gravity * dt;
+            p.position.addScaledVector(p.velocity, dt);
+            if (this.jitter) p.position.add(randomSpread(this.jitter));
+            if (this.onUpdate) this.onUpdate(p);
+
+            const t = p.age / p.life;
+            const color = p.color.clone().lerp(p.endColor, t).multiplyScalar(1 - t);
+
+            positions.setXYZ(i, p.position.x, p.position.y, p.position.z);
+            colors.setXYZ(i, color.r, color.g, color.b);
         });
 
-        this.points = new THREE.Points(this.geometry, this.material);
-        this.scene.add(this.points);
-    }
-
-    emit(count, config) {
-        for (let i = 0; i < count; i++) {
-            if (this.particles.length < this.maxParticles) {
-                this.particles.push({
-                    position: config.position.clone(),
-                    velocity: config.velocity.clone(),
-                    color: config.color.clone(),
-                    targetColor: config.targetColor ? config.targetColor.clone() : new THREE.Color('#000000'),
-                    life: 0,
-                    maxLife: config.maxLife || 1.0,
-                    baseSize: config.size || 15.0,
-                    seed: Math.random(),
-                    ...config.extra
-                });
-            }
-        }
-    }
-
-    update(deltaTime) {
-        let activeCount = 0;
-
-        for (let i = this.particles.length - 1; i >= 0; i--) {
-            const p = this.particles[i];
-            p.life += deltaTime;
-
-            if (p.life >= p.maxLife) {
-                this.particles.splice(i, 1);
-                continue;
-            }
-
-            this.updateFunction(p, deltaTime);
-
-            p.position.addScaledVector(p.velocity, deltaTime);
-
-            this.positions[activeCount * 3] = p.position.x;
-            this.positions[activeCount * 3 + 1] = p.position.y;
-            this.positions[activeCount * 3 + 2] = p.position.z;
-
-            const lifeRatio = p.life / p.maxLife;
-            this.sizes[activeCount] = p.baseSize * (1.0 - lifeRatio);
-
-            const currentColor = p.color.clone().lerp(p.targetColor, lifeRatio);
-            this.colors[activeCount * 3] = currentColor.r;
-            this.colors[activeCount * 3 + 1] = currentColor.g;
-            this.colors[activeCount * 3 + 2] = currentColor.b;
-
-            activeCount++;
-        }
-
-        this.geometry.attributes.position.needsUpdate = true;
-        this.geometry.attributes.color.needsUpdate = true;
-        this.geometry.attributes.size.needsUpdate = true;
-
-        this.geometry.setDrawRange(0, activeCount);
+        positions.needsUpdate = true;
+        colors.needsUpdate = true;
+        this.geometry.setDrawRange(0, this.particles.length);
     }
 }

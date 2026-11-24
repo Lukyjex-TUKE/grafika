@@ -1,89 +1,43 @@
 import './style.css';
 import * as THREE from 'three';
-import { createSceneContext } from './sceneSetup.js';
+import { createScene } from './sceneSetup.js';
 import { createEnvironment } from './environment.js';
+import { createParticles } from './particles.js';
 import { createCauldron } from './cauldron.js';
-import { createParticleSystems } from './particles.js';
-import { createPiles } from './piles.js';
 import { createCampfire } from './campfire.js';
+import { createPiles } from './piles.js';
 import { setupInput } from './input.js';
+import { updateThrownObjects } from './utils.js';
 
-const {
-    scene,
-    camera,
-    controls,
-    composer,
-    gltfLoader,
-    updatePixelation
-} = createSceneContext();
-
-const {
-    fireLight,
-    liquidLight,
-    updateRoomLights
-} = createEnvironment(scene, gltfLoader);
-
-const cauldron = createCauldron(scene, gltfLoader, liquidLight);
-const particles = createParticleSystems(scene, cauldron.cauldronProfile);
-
-let campfire = null;
-
-const pilesController = createPiles(scene, gltfLoader, {
-    onReaction: (colorHex, itemType) => {
-        cauldron.triggerReaction(colorHex, itemType, {
-            sporeParticles: particles.sporeParticles,
-            sparkParticles: particles.sparkParticles
-        });
-    },
-    onAddLog: () => campfire?.addLogToFire()
+const { scene, camera, controls, composer } = createScene();
+const environment = createEnvironment(scene);
+const particles = createParticles(scene);
+const cauldron = createCauldron(scene);
+const campfire = createCampfire(scene);
+const piles = createPiles(scene, {
+    onReaction: (color, type) => cauldron.addItem(color, type, particles),
+    onAddLog: () => campfire.addLog()
 });
 
-campfire = createCampfire(scene, gltfLoader, pilesController);
-
-setupInput(camera, pilesController, {
-    onAddLog: () => {
-        pilesController.selectPile(campfire.logPileIndex);
-        campfire.addLogToFire();
-    },
-    onReset: () => {
-        cauldron.reset();
-        campfire.reset();
-    }
+setupInput(camera, piles, () => {
+    cauldron.reset();
+    campfire.reset();
 });
 
 const clock = new THREE.Clock();
 
 function animate() {
     requestAnimationFrame(animate);
-    const deltaTime = clock.getDelta();
-    const elapsedTime = clock.getElapsedTime();
+    const dt = clock.getDelta();
+    const time = clock.elapsedTime;
 
-    updatePixelation();
+    const fireRatio = campfire.update(dt, time, particles.fire);
+    cauldron.update(dt, fireRatio, particles.vapor);
+    particles.update(dt, cauldron);
+    piles.update(dt);
+    updateThrownObjects(dt);
+    environment.update(time);
 
-    particles.updateAmbient(deltaTime, {
-        hasBlueCrystalInCauldron: cauldron.hasBlueCrystalInCauldron,
-        skullEyePositions: pilesController.skullEyePositions,
-        liquidColor: cauldron.liquidMaterial.color
-    });
-
-    const { activeLogs, fireRatio } = campfire.update(
-        deltaTime,
-        elapsedTime,
-        fireLight,
-        particles.fireParticles
-    );
-
-    cauldron.updateLiquid(
-        deltaTime,
-        elapsedTime,
-        activeLogs,
-        fireRatio,
-        particles.vaporParticles
-    );
-
-    pilesController.updateSelectorAnimation(elapsedTime);
-    particles.updateAll(deltaTime);
-    updateRoomLights(elapsedTime);
     controls.update();
     composer.render();
 }
