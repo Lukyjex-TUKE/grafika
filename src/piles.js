@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { loadModel, centerModel, throwObject } from './utils.js';
-import { ITEM_HEIGHT, LIQUID_Y, PILE_CONFIGS } from './constants.js';
+import { loadModel, centerModel } from './utils.js';
+import { ITEM_HEIGHT, PILE_CONFIGS } from './constants.js';
 
-export function createPiles(scene, { onReaction, onAddLog }) {
+export function createPiles(scene, { onPickItem, onAddLog }) {
     const models = [];
 
     const piles = {
@@ -67,11 +67,7 @@ export function createPiles(scene, { onReaction, onAddLog }) {
 
         const item = models[index].clone();
         item.position.set(config.pos.x, config.pos.y + 0.65, config.pos.z);
-        scene.add(item);
-        throwObject(item, new THREE.Vector3(0, LIQUID_Y, 0), 0.85, 0.9, () => {
-            scene.remove(item);
-            onReaction(config.color, config.type);
-        });
+        onPickItem(item, config);
     }
 
     select(0);

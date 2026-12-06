@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 
-export function setupInput(camera, piles, onReset) {
+export function setupInput(camera, piles, { onDrop, onReset }) {
     window.addEventListener('keydown', (event) => {
         if (event.code === 'KeyA') piles.select(piles.selected + 1);
         if (event.code === 'KeyD') piles.select(piles.selected - 1);
         if (event.code === 'Space') {
             event.preventDefault();
             piles.throwItem(piles.selected);
+        }
+        if (event.code === 'Enter' || event.code === 'NumpadEnter') {
+            event.preventDefault();
+            onDrop();
         }
     });
 
@@ -25,5 +29,8 @@ export function setupInput(camera, piles, onReset) {
         }
     });
 
-    document.getElementById('reset-btn').addEventListener('click', onReset);
+    document.getElementById('reset-btn').addEventListener('click', (event) => {
+        event.target.blur();
+        onReset();
+    });
 }

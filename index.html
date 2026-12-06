@@ -4,11 +4,48 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cauldron Potion Particles</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
 </head>
 <body>
-<div id="ui-container">
-  <button id="reset-btn">reset</button>
-  <button id="log-counter" type="button">logs <span id="log-count">3</span>/9</button>
+<div id="hud">
+  <div id="ui-container">
+    <div id="top-actions">
+      <button id="reset-btn" class="pixel-btn" type="button">reset</button>
+      <button id="log-counter" class="pixel-btn" type="button">
+        <span id="hud-fire"></span>
+        logs <span id="log-count">3</span>/9
+      </button>
+    </div>
+    <div id="recipe-label"></div>
+  </div>
+
+  <aside id="recipes-panel" class="sidebar pixel-panel">
+    <div class="panel-header">
+      <span class="panel-title">RECIPES</span>
+      <button class="panel-toggle pixel-btn" type="button">-</button>
+    </div>
+    <div class="panel-body">
+      <div id="recipe-list"></div>
+      <div class="legend-title">ITEMS</div>
+      <div id="item-legend"></div>
+      <div class="legend-title">FIRE</div>
+      <div id="fire-legend"></div>
+    </div>
+  </aside>
+
+  <aside id="potions-panel" class="sidebar pixel-panel">
+    <div class="panel-header">
+      <span class="panel-title">POTIONS <span id="potion-count">0/8</span></span>
+      <button class="panel-toggle pixel-btn" type="button">-</button>
+    </div>
+    <div class="panel-body">
+      <div id="potion-grid"></div>
+    </div>
+  </aside>
+
+  <div id="controls-hint">A/D: SELECT &bull; CLICK / SPACE: ADD &bull; ENTER: BREW</div>
 </div>
 <script type="module" src="src/main.js"></script>
 </body>

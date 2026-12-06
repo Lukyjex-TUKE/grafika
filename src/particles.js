@@ -38,12 +38,12 @@ export function createParticles(scene) {
         }
     };
 
-    function emitElectric(position) {
+    function emitElectric(position, color = '#88e5ff', endColor = '#002266') {
         electric.emit({
             position,
             velocity: randomSpread(0.35),
-            color: '#88e5ff',
-            endColor: '#002266',
+            color,
+            endColor,
             life: 0.1 + Math.random() * 0.08
         });
     }
@@ -86,5 +86,5 @@ export function createParticles(scene) {
         [fire, vapor, spores, sparks, skullFire, electric, crystalFire].forEach((system) => system.update(dt));
     }
 
-    return { fire, vapor, spores, sparks, update };
+    return { fire, vapor, spores, sparks, skullFire, electric, crystalFire, emitElectric, update };
 }

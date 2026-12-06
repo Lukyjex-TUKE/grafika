@@ -6,6 +6,8 @@ import { createParticles } from './particles.js';
 import { createCauldron } from './cauldron.js';
 import { createCampfire } from './campfire.js';
 import { createPiles } from './piles.js';
+import { createCrafting } from './crafting.js';
+import { createMenu } from './menu.js';
 import { setupInput } from './input.js';
 import { updateThrownObjects } from './utils.js';
 
@@ -13,15 +15,28 @@ const { scene, camera, controls, composer } = createScene();
 const environment = createEnvironment(scene);
 const particles = createParticles(scene);
 const cauldron = createCauldron(scene);
-const campfire = createCampfire(scene);
+const menu = createMenu();
+const campfire = createCampfire(scene, (stage) => menu.setFireStage(stage));
+const crafting = createCrafting(scene, {
+    getFireStage: () => campfire.getFireStage(),
+    onCraft: (result) => {
+        cauldron.react(result, particles);
+        menu.recordPotion(result);
+    }
+});
 const piles = createPiles(scene, {
-    onReaction: (color, type) => cauldron.addItem(color, type, particles),
+    onPickItem: (mesh, config) => crafting.addItem(mesh, config),
     onAddLog: () => campfire.addLog()
 });
 
-setupInput(camera, piles, () => {
-    cauldron.reset();
-    campfire.reset();
+setupInput(camera, piles, {
+    onDrop: () => crafting.drop(),
+    onReset: () => {
+        crafting.reset();
+        cauldron.reset();
+        campfire.reset();
+        menu.reset();
+    }
 });
 
 const clock = new THREE.Clock();
@@ -32,9 +47,10 @@ function animate() {
     const time = clock.elapsedTime;
 
     const fireRatio = campfire.update(dt, time, particles.fire);
-    cauldron.update(dt, fireRatio, particles.vapor);
+    cauldron.update(dt, time, fireRatio, particles);
     particles.update(dt, cauldron);
     piles.update(dt);
+    crafting.update(dt, time);
     updateThrownObjects(dt);
     environment.update(time);
 
